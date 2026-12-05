@@ -166,6 +166,25 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'ads:manage', hideBottomNav: true },
       },
       {
+        // Messages of news from the store's own WhatsApp (ADR 0043, phase 5): the tab beside Anúncios. Every role reads; `ads:manage` shows the buttons.
+        path: 'anuncios/campanhas',
+        name: 'campaigns',
+        component: () => import('../features/campanhas/views/CampanhasView.vue'),
+        meta: { permission: 'ads:read' },
+      },
+      {
+        path: 'anuncios/campanhas/nova',
+        name: 'new-campaign',
+        component: () => import('../features/campanhas/views/NovaCampanhaView.vue'),
+        meta: { permission: 'ads:manage' },
+      },
+      {
+        path: 'anuncios/campanhas/:campaignId',
+        name: 'campaign',
+        component: () => import('../features/campanhas/views/CampanhaView.vue'),
+        meta: { permission: 'ads:read' },
+      },
+      {
         path: 'anuncios/:adId',
         name: 'ad',
         component: () => import('../features/anuncios/views/AnuncioView.vue'),

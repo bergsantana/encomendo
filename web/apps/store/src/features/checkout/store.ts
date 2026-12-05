@@ -18,6 +18,8 @@ import { checkoutErrors, type Draft, emptyDraft, toPlaceInput } from './checkout
 export const useCheckoutStore = defineStore('checkout', () => {
   const draft = ref<Draft>(emptyDraft())
   const website = ref('')
+  /** whatsappNews is the box "Quero receber novidades da loja pelo WhatsApp": unchecked until the client checks it, kept in memory only like the rest of the form (ADR 0043, phase 5). */
+  const whatsappNews = ref(false)
   const localErrors = ref<Record<string, string>>({})
   /** accountEmail is the signed-in client's e-mail: the confirmation goes there and the field is not asked. */
   const accountEmail = ref('')
@@ -62,10 +64,19 @@ export const useCheckoutStore = defineStore('checkout', () => {
     const email = accountEmail.value === '' ? draft.value.email.trim() : accountEmail.value
     // Only a client who said "Aceitar" on a store that measures sends anything about the measuring; "Recusar" and no answer send nothing.
     const measured = page.page?.measuresAds === true ? measurement.forOrder() : undefined
-    const placed = await cart.place({ ...toPlaceInput(draft.value, cart.handover, email, website.value), ...(measured === undefined ? {} : { measurement: measured }) })
-    if (placed) draft.value = emptyDraft()
+    // Only a store that asks has the box, so a box left checked in memory never reaches a store that stopped asking.
+    const news = page.page?.asksWhatsappNews === true && whatsappNews.value
+    const placed = await cart.place({
+      ...toPlaceInput(draft.value, cart.handover, email, website.value),
+      ...(measured === undefined ? {} : { measurement: measured }),
+      ...(news ? { whatsappNews: true as const } : {}),
+    })
+    if (placed) {
+      draft.value = emptyDraft()
+      whatsappNews.value = false
+    }
     return placed
   }
 
-  return { draft, website, errors, accountEmail, prefill, submit }
+  return { draft, website, whatsappNews, errors, accountEmail, prefill, submit }
 })

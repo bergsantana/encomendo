@@ -1,5 +1,12 @@
 package meta
 
+import (
+	"regexp"
+
+	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
+	"github.com/bergsantana/encomendo/backend/internal/domain/campaigns"
+)
+
 // This file is the one place that holds what the build assumes about Meta's
 // live API and has not checked (docs/plans/meta-ads.md, phase 6, step 25,
 // runs each check with the user's own Page, ad account and WhatsApp test
@@ -311,3 +318,124 @@ const (
 // numbers and created_time in Unix seconds, signed as check 11. Confirm with
 // a real form on the user's own Page, including a lead read from a Page the
 // token no longer reaches.
+
+// Check 27: Embedded Signup's code (ADR 0043, phase 5).
+//
+// Assumed: the code FB.login answers with Embedded Signup v4
+// (config_id = META_WHATSAPP_CONFIG_ID, response_type code,
+// override_default_response_type) is traded at POST /oauth/access_token
+// with client_id, client_secret and code only, no redirect_uri, for the
+// store's Business Integration System User token, which does not expire.
+// Confirm with the user's own WhatsApp test number.
+
+// Check 28: which WhatsApp accounts the token was granted.
+//
+// Assumed: GET /debug_token?input_token={token}, read with the app's own
+// token (app id|app secret) in the Authorization header with its
+// appsecret_proof, answers data{app_id, is_valid, granular_scopes[{scope,
+// target_ids}]}, and the accounts the store picked are the target_ids of
+// whatsapp_business_management. Confirm that the app token is taken in the
+// header, and whether target_ids may be missing for a whole-business grant
+// (then the popup's waba_id could not be confirmed and the signup is
+// refused).
+const scopeWhatsAppManagement = "whatsapp_business_management"
+
+// Check 29: the number and the payment method.
+//
+// Assumed: GET /{phone_number_id}?fields=numberFields answers the display
+// number (any punctuation), the verified name, name_status (APPROVED and
+// AVAILABLE_WITHOUT_REVIEW are approved, DECLINED rejected, anything else
+// pending), quality_rating (GREEN, YELLOW, RED, else unknown),
+// whatsapp_business_manager_messaging_limit as a tier, platform_type
+// (CLOUD_API once registered, NOT_APPLICABLE before) and is_on_biz_app
+// (true for a number onboarded with the WhatsApp Business app,
+// coexistence). Whether the account has a payment method is read as
+// GET /{waba}?fields=primary_funding_id: present and not empty is yes,
+// present and empty is no, absent is "Meta does not say" (nil). The
+// research found no documented field for it: confirm, or drop the read.
+const (
+	numberFields = "display_phone_number,verified_name,name_status,quality_rating," +
+		"whatsapp_business_manager_messaging_limit,platform_type,is_on_biz_app"
+	platformCloudAPI = "CLOUD_API"
+)
+
+var (
+	nameStatuses = map[string]campaigns.NameStatus{
+		"APPROVED": campaigns.NameApproved, "AVAILABLE_WITHOUT_REVIEW": campaigns.NameApproved,
+		"DECLINED": campaigns.NameRejected, "PENDING_REVIEW": campaigns.NamePending,
+	}
+	qualities = map[string]campaigns.Quality{
+		"GREEN": campaigns.QualityHigh, "YELLOW": campaigns.QualityMedium, "RED": campaigns.QualityLow,
+		"UNKNOWN": campaigns.QualityUnknown,
+	}
+)
+
+// Check 30: the messaging limit's tiers.
+//
+// Assumed: the tier names below, people per 24 hours per business
+// portfolio; TIER_UNLIMITED is no limit (0). An unknown tier reads as the
+// lowest one Meta gives a new business (250), never as no limit.
+var limitTiers = map[string]int{
+	"TIER_50": 50, "TIER_250": 250, "TIER_1K": 1000, "TIER_2K": 2000, "TIER_10K": 10000,
+	"TIER_100K": 100000, "TIER_UNLIMITED": 0,
+}
+
+// Check 31: the Marketing Messages API and its error codes.
+//
+// Assumed: POST /{phone_number_id}/marketing_messages takes the Cloud API's
+// template message body (messaging_product, recipient_type, to, type
+// template, template{name, language{code}, components}) and answers
+// messages[0].id, the id the status webhook names. Meta's refusals: 131026
+// the person cannot receive it (not on WhatsApp); 131050 the person stopped
+// the business's marketing messages; 131049 Meta's per-person marketing
+// limit; 131042 a payment problem on the account; 131048 the spam or daily
+// limit of the number; 132015 and 132016 the template is paused or
+// disabled. 80007, 130429 and 131056 are throughput limits: nothing was
+// sent, the sender waits. Confirm each code with the test number.
+var (
+	whatsappBusyCodes = []int{80007, 130429, 131056}
+	sendRefusals      = map[int]appcampaigns.SendRefusalKind{
+		131026: appcampaigns.RefusedNotOnWhatsApp,
+		131050: appcampaigns.RefusedStoppedOffers,
+		131049: appcampaigns.RefusedPersonLimit,
+		131042: appcampaigns.RefusedBilling,
+		131048: appcampaigns.RefusedDailyLimit,
+		132015: appcampaigns.RefusedTemplatePaused,
+		132016: appcampaigns.RefusedTemplateDisabled,
+	}
+)
+
+// Check 32: the template's body and statuses.
+//
+// Assumed: POST /{waba}/message_templates takes {name, language pt_BR,
+// category MARKETING, components[BODY{text, example{body_text[[sample]]}},
+// FOOTER{text}, BUTTONS{buttons[{type URL, text, url}]}]} and answers {id,
+// status, category}; a name already used is refused (code 100, subcode
+// 2388023); GET with ?name= may match more than the exact name; DELETE
+// with ?name=&hsm_id= deletes one language of it, and one gone answers code
+// 100, subcode 33. Statuses PENDING, APPROVED, REJECTED, PAUSED and
+// DISABLED map to the domain's; IN_APPEAL, PENDING_DELETION and the others
+// read as pending. rejected_reason "NONE" is no reason.
+const noReason = "NONE"
+
+var templateStatuses = map[string]campaigns.TemplateStatus{
+	"PENDING": campaigns.TemplatePending, "APPROVED": campaigns.TemplateApproved,
+	"REJECTED": campaigns.TemplateRejected, "PAUSED": campaigns.TemplatePaused,
+	"DISABLED": campaigns.TemplateDisabled,
+}
+
+// Check 33: the WhatsApp webhook.
+//
+// Assumed: {"object": "whatsapp_business_account", "entry": [{"id": waba,
+// "time"?, "changes": [{"field", "value"}]}]}, signed as check 11. Field
+// "messages": value.statuses[] of {id, status (sent, delivered, read,
+// failed), timestamp (Unix seconds as a string), recipient_id, errors[{code}]}
+// and value.messages[] of {from (wa_id, digits, a Brazilian mobile maybe
+// without its ninth digit), id, timestamp, type, text{body} | button{text}
+// | interactive{button_reply{title}}}. Field
+// "message_template_status_update": {event, message_template_id,
+// message_template_name, reason}. Field "phone_number_quality_update":
+// {display_phone_number, event, current_limit}. Message ids are "wamid."
+// and base64-like text. Confirm with the test number, including a reply to
+// a campaign from the WhatsApp Business app's own number (coexistence).
+var messageIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:=+/-]{1,256}$`)

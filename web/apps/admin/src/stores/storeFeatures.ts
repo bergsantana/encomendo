@@ -1,4 +1,4 @@
-import { ApiError, getMetaConnection, getSettings, type TenantSettings } from '@encomendo/api'
+import { ApiError, getMetaConnection, getSettings, getWhatsAppAccount, type TenantSettings } from '@encomendo/api'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
@@ -16,7 +16,10 @@ import { useSessionStore } from './session'
  * Configurações tells it about a save, so the owner's change shows without a
  * reload. Anúncios is a server switch (`META_ENABLED`), not a store setting:
  * it is on until the connection read answers 404, and the menu waits for that
- * read, so an entry is never drawn and then taken back.
+ * read, so an entry is never drawn and then taken back. WhatsApp campaigns
+ * are a second server switch (`META_WHATSAPP_CONFIG_ID`): they are on only
+ * once the WhatsApp account read answered, and every route of theirs answers
+ * 404 while it is off, so the tab, the section and the aceite lines stay hidden.
  */
 export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
   const stockEnabled = ref(false)
@@ -25,6 +28,8 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
   const timeZone = ref<string | undefined>(undefined)
   /** adsEnabled is true once the server answered that Meta is on; false until read, and when it answered 404. */
   const adsEnabled = ref(false)
+  /** campaignsEnabled is true once the server answered the WhatsApp account read (ADR 0043, phase 5); false until read, when it answered 404 and when the read failed. */
+  const campaignsEnabled = ref(false)
 
   /** apply takes the settings as the API sent them. */
   function apply(settings: Pick<TenantSettings, 'stockEnabled' | 'productionEnabled' | 'timeZone'>): void {
@@ -39,6 +44,7 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
     productionEnabled.value = false
     timeZone.value = undefined
     adsEnabled.value = false
+    campaignsEnabled.value = false
   }
 
   /** loadAds asks the server whether Meta is on, for a role that reads Anúncios; only a 404 says it is off. */
@@ -51,6 +57,19 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
       if (!(failure instanceof ApiError)) throw failure
       // Any other failure leaves the entry on: the screen says what went wrong.
       adsEnabled.value = failure.status !== 404
+      return
+    }
+    await loadCampaigns()
+  }
+
+  /** loadCampaigns asks whether WhatsApp campaigns are on; anything but an answer leaves them off, since their screens are extra and say what went wrong when opened. */
+  async function loadCampaigns(): Promise<void> {
+    try {
+      await getWhatsAppAccount(api)
+      campaignsEnabled.value = true
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      campaignsEnabled.value = false
     }
   }
 
@@ -81,7 +100,13 @@ export const useStoreFeaturesStore = defineStore('storeFeatures', () => {
   /** adsTurnedOff records that an Anúncios call answered 404 (Meta is off on the server), so the menu stops offering it. */
   function adsTurnedOff(): void {
     adsEnabled.value = false
+    campaignsEnabled.value = false
   }
 
-  return { stockEnabled, productionEnabled, timeZone, adsEnabled, apply, load, stockTurnedOff, productionTurnedOff, adsTurnedOff }
+  /** campaignsTurnedOff records that a campaigns call answered 404 (WhatsApp campaigns are off on the server), so their tab and sections go away. */
+  function campaignsTurnedOff(): void {
+    campaignsEnabled.value = false
+  }
+
+  return { stockEnabled, productionEnabled, timeZone, adsEnabled, campaignsEnabled, apply, load, stockTurnedOff, productionTurnedOff, adsTurnedOff, campaignsTurnedOff }
 })

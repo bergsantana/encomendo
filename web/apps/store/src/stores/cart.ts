@@ -56,6 +56,8 @@ export interface PlaceInput {
   website?: string
   /** measurement is the client's "Aceitar" of the measuring notice and the arrival kept with it; left out for "Recusar" and for no answer (ADR 0043). */
   measurement?: StoreMeasurementInput
+  /** whatsappNews is the client's checked box "Quero receber novidades da loja pelo WhatsApp", sent only when checked and only while the page asks it; an unchecked box sends nothing and is never a stop (ADR 0043, phase 5). */
+  whatsappNews?: true
 }
 
 interface SavedCart {
@@ -357,6 +359,7 @@ export const useCartStore = defineStore('cart', () => {
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.website === undefined || input.website === '' ? {} : { website: input.website }),
       ...(input.measurement === undefined ? {} : { measurement: input.measurement }),
+      ...(input.whatsappNews === true ? { whatsappNews: true } : {}),
     }
     submitting.value = true
     placeError.value = null

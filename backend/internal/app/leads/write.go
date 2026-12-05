@@ -70,6 +70,12 @@ func (s *Service) reread(ctx context.Context, id shared.ID) (View, error) {
 // the lead, lets do change it, saves it and answers its page. do reports
 // whether anything changed; nothing changed saves nothing.
 func (s *Service) change(ctx context.Context, perm identity.Permission, in VersionInput, do func(*leads.Lead, shared.Principal) (bool, error)) (View, error) {
+	return s.changeThen(ctx, perm, in, do, nil)
+}
+
+// changeThen is change with after, run in the same transaction once the
+// lead is saved, when it changed.
+func (s *Service) changeThen(ctx context.Context, perm identity.Permission, in VersionInput, do func(*leads.Lead, shared.Principal) (bool, error), after func(context.Context, shared.Principal) error) (View, error) {
 	by, err := authz.Require(ctx, perm)
 	if err != nil {
 		return View{}, err
@@ -87,6 +93,11 @@ func (s *Service) change(ctx context.Context, perm identity.Permission, in Versi
 		if changed {
 			if err := s.d.Leads.Update(ctx, l); err != nil {
 				return fmt.Errorf("save the lead: %w", err)
+			}
+			if after != nil {
+				if err := after(ctx, by); err != nil {
+					return err
+				}
 			}
 		}
 		out, err = s.reread(ctx, in.ID)
@@ -120,10 +131,30 @@ func (s *Service) Move(ctx context.Context, in MoveInput) (View, error) {
 // does at once what the daily job does, for any status. An erased lead
 // answers as it is. It returns shared.ErrVersionConflict and
 // ErrLeadNotFound.
+//
+// The open aceite de novidades of the erased number closes as erased, by
+// the member, in the same transaction: the approved notice promises the
+// contact is gone (ADR 0043, phase 5).
 func (s *Service) Anonymize(ctx context.Context, in VersionInput) (View, error) {
-	return s.change(ctx, identity.PermOrderManage, in, func(l *leads.Lead, by shared.Principal) (bool, error) {
+	var phone string
+	return s.changeThen(ctx, identity.PermOrderManage, in, func(l *leads.Lead, by shared.Principal) (bool, error) {
+		phone = l.Phone()
 		return l.Anonymize(by.UserID(), s.d.Clock.Now()), nil
+	}, func(ctx context.Context, by shared.Principal) error {
+		return s.closeNews(ctx, phone, by.UserID())
 	})
+}
+
+// closeNews closes the open aceite of an erased lead's number, when the
+// campaigns context is wired.
+func (s *Service) closeNews(ctx context.Context, phone string, by shared.UserID) error {
+	if s.d.News == nil || phone == "" {
+		return nil
+	}
+	if err := s.d.News.CloseErased(ctx, phone, by, s.d.Clock.Now()); err != nil {
+		return fmt.Errorf("close the aceite de novidades: %w", err)
+	}
+	return nil
 }
 
 // AddNote is "Adicionar observação" (order:write). It takes no version: two

@@ -155,6 +155,10 @@ type StorePage struct {
 	// (ADR 0043, phase 4): never anything of the Meta connection.
 	PrivacyNotice bool `json:"privacyNotice,omitempty"`
 	MeasuresAds   bool `json:"measuresAds,omitempty"`
+	// AsksWhatsappNews is present, and true, only when Finalizar shows the
+	// box "Quero receber novidades da loja pelo WhatsApp" (ADR 0043, phase
+	// 5): the only thing of campaigns the store page receives (rule 7).
+	AsksWhatsappNews bool `json:"asksWhatsappNews,omitempty"`
 }
 
 // NewStorePage maps the page's view. An unpublished page has no sections,
@@ -188,6 +192,7 @@ func NewStorePage(v storefront.PageView) StorePage {
 	out.Header, out.Strip = newPageHeader(v.Header), newPageStrip(v.Strip)
 	out.Footer = newPageFooter(v.Footer, newPagePhoto(v.FooterImage), v.WhatsAppURL)
 	out.PrivacyNotice, out.MeasuresAds = v.PrivacyNotice, v.MeasuresAds
+	out.AsksWhatsappNews = v.AsksWhatsappNews
 	return out
 }
 

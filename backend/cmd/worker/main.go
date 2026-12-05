@@ -32,7 +32,16 @@
 //     who asked about a new one (leads.arrived);
 //   - whatever META_ENABLED says, the daily erasure of the Interessados that
 //     never became an order, 12 months after their last activity, runs with
-//     the retention purges (ADR 0043, phase 3).
+//     the retention purges (ADR 0043, phase 3), closing their aceites de
+//     novidades; on the campaigns' own loop, every OUTBOX_INTERVAL and for
+//     suspended stores too, the numbers and first names of the people of
+//     campaigns that ended 30 days ago are erased (phase 5);
+//   - with META_ENABLED on, on that loop, the WhatsApp events Meta's webhook
+//     stored are applied (message statuses, template reviews, "Parar",
+//     quality); with Campanhas de WhatsApp served too (META_WHATSAPP_CONFIG_ID;
+//     ADR 0043, phase 5), each store's sending campaign goes on from 9h to
+//     20h in its time zone within Meta's limit, and once a day, with the
+//     purges, each WhatsApp account is read from Meta again.
 package main
 
 import (
@@ -55,6 +64,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
+	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
@@ -169,7 +179,11 @@ func buildWorker(d workerDeps) (worker, error) {
 		}
 		w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
 	}
-	leads, err := buildMetaJobs(d, ports, &w)
+	campaigns, err := addCampaigns(d, ports, &w)
+	if err != nil {
+		return worker{}, err
+	}
+	leads, err := buildMetaJobs(d, ports, &w, campaigns)
 	if err != nil {
 		return worker{}, err
 	}
@@ -178,7 +192,7 @@ func buildWorker(d workerDeps) (worker, error) {
 		return worker{}, err
 	}
 	w.relay = relays
-	if err := addPurgers(ports, &w, relays, leads); err != nil {
+	if err := addPurgers(ports, &w, relays, purgedContexts{leads: leads, campaigns: campaigns}); err != nil {
 		return worker{}, err
 	}
 	return w, nil
@@ -188,7 +202,7 @@ func buildWorker(d workerDeps) (worker, error) {
 // check: the audit log, the outbox, the Interessados never converted, and
 // the measuring's sweep, which the measuring loop also runs (ADR 0043,
 // phase 4).
-func addPurgers(ports workerPorts, w *worker, relays *relay.Service, leads *appleads.Service) error {
+func addPurgers(ports workerPorts, w *worker, relays *relay.Service, c purgedContexts) error {
 	audits, err := appaudit.NewPurger(postgres.NewAuditRows(), ports.tx, ports.clock)
 	if err != nil {
 		return err
@@ -198,8 +212,21 @@ func addPurgers(ports workerPorts, w *worker, relays *relay.Service, leads *appl
 		return err
 	}
 	w.measuring.sweep = measuring
-	w.purgers = map[string]purger{"audit": audits, "outbox": relays, "leads": leadEraser{svc: leads}, "measuring": measuring}
+	w.purgers = map[string]purger{
+		"audit": audits, "outbox": relays, "leads": leadEraser{svc: c.leads}, "measuring": measuring,
+	}
+	if w.campaigns != nil && w.campaigns.send {
+		// The daily read of each WhatsApp account, while campaigns are
+		// served.
+		w.purgers["whatsapp_account"] = accountRefresher{svc: c.campaigns}
+	}
 	return nil
+}
+
+// purgedContexts are the contexts with a daily retention job of their own.
+type purgedContexts struct {
+	leads     *appleads.Service
+	campaigns *appcampaigns.Service
 }
 
 // buildRelay wires the outbox relay over consumers, with the new
@@ -216,9 +243,9 @@ func buildRelay(d workerDeps, ports workerPorts, consumers map[string]relay.Hand
 // buildMetaJobs wires, with META_ENABLED on, the ads poll and the lead
 // events onto w, and returns the leads context, built whatever the switch
 // says for the daily erasure.
-func buildMetaJobs(d workerDeps, ports workerPorts, w *worker) (*appleads.Service, error) {
+func buildMetaJobs(d workerDeps, ports workerPorts, w *worker, news appleads.News) (*appleads.Service, error) {
 	if !d.cfg.Meta.Enabled {
-		return buildLeads(ports, nil)
+		return buildLeads(ports, nil, news)
 	}
 	ads, err := buildAds(d.cfg.Meta, ports, d.cache, d.log)
 	if err != nil {
@@ -227,7 +254,7 @@ func buildMetaJobs(d workerDeps, ports workerPorts, w *worker) (*appleads.Servic
 	stores := postgres.NewPlatformStores(d.platformDB)
 	w.measuring.send = ads
 	w.ads = &adsJobs{stores: stores, system: ads, clock: ports.clock, log: d.log, busyUntil: map[shared.TenantID]time.Time{}}
-	leads, err := buildLeads(ports, inproc.NewLeadForms(ads))
+	leads, err := buildLeads(ports, inproc.NewLeadForms(ads), news)
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +365,8 @@ type worker struct {
 	// measuring sends and sweeps the measured orders' conversions; it runs
 	// whatever META_ENABLED says (it then only sweeps).
 	measuring *measuringJobs
+	// campaigns is nil unless Campanhas de WhatsApp are served.
+	campaigns *campaignJobs
 	clock     interface{ Now() time.Time }
 	log       *slog.Logger
 }
@@ -363,6 +392,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	}
 	if w.measuring != nil {
 		g.Go(func() error { return w.measuring.loop(ctx, relayEvery) })
+	}
+	if w.campaigns != nil {
+		g.Go(func() error { return w.campaigns.loop(ctx, relayEvery) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

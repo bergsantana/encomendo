@@ -324,3 +324,99 @@ In Encomendo the thing advertised is the store page and its catalog: an item, a 
 - **The history kind `measurement_stopped`** (by the member) records "Parar a medição"; it was missing from the contract's `HistoryKind` and was added.
 - **The admin preview** (`previewStorefront`) carries `privacyNotice` with `META_ENABLED` on, published or not, and never `measuresAds`.
 - **A Purchase needs a user agent** (Meta requires one for a website event): a request with none queues no Purchase; the consent and the ad are still kept.
+
+### Phase 5, decided while writing the contract (2026-12-04)
+
+The contract is in `docs/api/openapi.yaml` (tag `campaigns`, every operation marked `x-unserved` with its step), the screens and texts in `docs/product/design-document.md`, "Campanhas de WhatsApp (phase 5)", and the steps in `docs/plans/meta-ads.md`, phase 5. `CLAUDE.md` rule 8 now reads as "Campanhas de WhatsApp (amends rule 8)" above says.
+
+- **Its own switch.** Campaigns are served only with `META_ENABLED` on **and** `META_WHATSAPP_CONFIG_ID` set; otherwise every `campaigns` route answers `404` and the store page never asks. Ads and Interessados can go live before Meta grants the Tech Provider status.
+- **Connecting (Embedded Signup v4):**
+  - `startWhatsAppSignup` answers the app id, `META_WHATSAPP_CONFIG_ID`, the Graph version and a `state` (single use, 10 minutes, bound to the store and the user). The admin loads Meta's JavaScript SDK **only on the Dono's click, only in the admin** (its CSP allows `connect.facebook.net` and `facebook.com` there), never on the store page, and opens `FB.login`'s popup.
+  - `completeWhatsAppSignup` takes the `code` and the `waba_id` / `phone_number_id` Meta posts to the page. No cookie is needed, since this is an authenticated call, not a redirect. The ids come from the browser, so they are trusted only after Meta confirms them: the account must be among the token's granted WhatsApp accounts (`debug_token` granular scopes) and the number one of its numbers.
+  - **One WhatsApp account and number per store** (unique, as the Page in phase 1), so a webhook always names one store; another store's number is `400` on `phoneNumberId`.
+  - Encomendo's app is subscribed to the account's webhooks, and the number is registered for the Cloud API when Meta asks (not with coexistence).
+  - Android shell: "Para conectar o WhatsApp, abra o Encomendo no navegador.", as for the Meta login.
+- **Coexistence** is offered through `featureType` while `META_WHATSAPP_COEXISTENCE` is on; Brazil is confirmed in phase 6. **Encomendo is not an inbox:** incoming messages are read only to find a stop. Their text is never stored, and nothing else is kept. Without coexistence the replies to a campaign reach no one, and Configurações says so (open point below).
+- **The account on screen:** number, display name and Meta's review of it, quality, messaging limit, whether a payment method is set (absent when Meta does not say), coexistence. The worker reads it once a day and again on `phone_number_quality_update`. The price per message is config (`WHATSAPP_MARKETING_RATE_CENTS`, 32 today) and always shown as "estimado".
+- **"Desconectar"** cancels a campaign in `sending` (`cancelReason: whatsapp_disconnected`). Templates, campaigns and aceites stay. A template belongs to the WhatsApp account it was made in: after another account is connected it shows "De outra conta do WhatsApp" and cannot be sent.
+- **The aceite de novidades (`campaigns.Consent`):**
+  - It is kept per store and WhatsApp number, append-only. A closed aceite never reopens; a new "yes" is a new row. At most one is open per number.
+  - **Finalizar:** the box shows only when `StorePage.asksWhatsappNews` (published, campaigns served, WhatsApp `connected` or `needs_reconnect`), so a store that cannot send never collects aceites. Checked, it opens an aceite for the order's WhatsApp in the order's transaction (source `finalizar`, with the order). Unchecked, it is **never a stop**.
+  - **The box's words stay "Quero receber novidades da loja pelo WhatsApp"**, word for word as the approved privacy notice quotes them. The hint under it names the store ("{loja} envia ofertas e novidades pelo WhatsApp. Para parar, é só responder Parar."), because Meta wants the opt-in to name the business.
+  - **Staff** mark and stop it from Clientes and from the Interessado's page with **`order:write`**, not `ads:manage`: whoever serves the client records what the client asked, and a stop must never wait for a manager. The call is idempotent, so it takes no `version`. It is a sub-resource of the customer and of the Interessado, so **a phone number never appears in a URL**.
+  - **The lead form:** a form entry whose opt-in answer is yes opens an aceite (source `lead_form`, at Meta's time of the form). The migration does the same for the phase 3 entries not erased, since the person saw the same words.
+  - **Ends:** `reply_stop` ("parar", "pare", "sair", "stop", "cancelar", "descadastrar", the whole reply without case or accents); `staff`; **`whatsapp_stop`** (new: Meta refuses a send because the person turned off the store's marketing in WhatsApp itself); **`erased`** (new: "Apagar dados", or the 12-month erasure of an Interessado; the approved notice promises the contact is gone).
+  - **The ninth digit:** WhatsApp may report a Brazilian mobile without its ninth digit (`wa_id` 55 + DDD + 8 digits). A stop matches the stored 13-digit number too.
+- **Modelos de mensagem:**
+  - The store types a plain name (60). The server makes Meta's name: lower case, no accents, `_`, and a suffix of the id, so nobody types Meta's rules (the phase 0 domain's name rule moves to that builder).
+  - `MARKETING`, `pt_BR`; `{{1}}` once, with "Maria" as Meta's sample; not at the start or the end of the body (Meta's rule, to confirm in phase 6).
+  - **A fixed footer on every template, "Para não receber mais, responda Parar."**: every message lets the person stop.
+  - An optional URL button to a fixed store page address (`/`, `/kits/{id}`, `/monte?item={id}`, `/monte`, as the ads link, with no `utm_*`). It needs the page published, and the kit or item published there.
+  - `createMessageTemplate` takes an `Idempotency-Key`; a retry after no answer first looks the template up at Meta by its name, so nothing is made twice. A creation Meta refuses keeps nothing (`provider_refused`, Meta's text hidden). Meta's review reason is shown as Meta wrote it, as for ads.
+  - A fifth status, **`disabled`** ("Desativado", final), because Meta disables a template that stays paused.
+  - "Excluir" deletes it at Meta and hides it here; sent campaigns keep it in their history. It is refused (`template_in_use`) while a draft or sending campaign uses it.
+  - Templates live at `/api/v1/admin/message-templates`: under `/campaigns/` the path would be ambiguous with `/campaigns/{id}/send`.
+- **Campaigns:**
+  - **Audiences:** "Clientes com pedido nos últimos N dias" counts orders placed in those days, cancelled ones left out; "Interessados" by status leaves erased ones out.
+  - **{{1}}** is the first word of the customer's name, else the Interessado's. Without either, the person is left out when the template uses `{{1}}` (`skippedNoName`, shown).
+  - **The 7-day rest (user's answer):** a number to which Meta accepted a message of any campaign of the store in the last 7 days is left out (`skippedRecent`, shown).
+  - **Count and cost come from the server** (`previewCampaignAudience`, `Campaign.preview`). `sendCampaign` takes an `Idempotency-Key` and the `expectedRecipients` the Dono or Admin confirmed. When the recount differs, nothing starts and the answer is `409 audience_changed` with the new count, so the cost agreed is the cost sent.
+  - The send fixes the recipients (one per number) and the price per message at that moment.
+  - **One campaign sending at a time per store** (`campaign_sending`): they share Meta's daily limit.
+  - **The worker sends:**
+    - only from 9h to 20h in the store's time zone;
+    - at most the account's messaging limit of people per 24 hours;
+    - after checking each aceite again just before its send;
+    - **at most once per person**: a send whose answer was lost is never tried again and counts as failed. A repeated marketing message is worse than a missing one.
+  - A reconnect, a missing payment method or a paused template stops the send (`issue`); it goes on by itself once fixed. A disabled template cancels the campaign (`template_disabled`).
+  - **Results are counts only**, never who: sent, delivered, read, failed (by Meta's error, mapped in phase 6), not sent, and "Pediram para parar" (stops within 7 days after the campaign reached the person). The estimated cost is delivered × the price fixed at the send.
+  - **Recipient numbers and first names are erased 30 days after the campaign ends**; the counts stay. The 7-day rest and the stops count need no more.
+- **Permissions:** as in the table above. `ads:connect` connects and disconnects the WhatsApp; `ads:manage` writes templates, counts audiences and sends or cancels campaigns; `ads:read` reads them; `order:read` / `order:write` read and change the aceites.
+- **Rule 7:** the store page receives only `asksWhatsappNews` and sends only `whatsappNews`. No client shape (`StorePlacedOrder`, tracking, Minhas encomendas) carries anything of campaigns.
+- **New problem codes:** `whatsapp_not_connected`, `whatsapp_not_ready`, `template_not_approved`, `template_in_use`, `campaign_sending`, `audience_changed`.
+- **Checked against the real Meta in phase 6:**
+  - the Embedded Signup message and `debug_token` scopes;
+  - registering the number;
+  - whether Meta says if a payment method is set;
+  - the template body rules;
+  - the error codes for "not on WhatsApp", "stopped marketing" and "per-person marketing limit";
+  - coexistence in Brazil;
+  - the Brazil rate.
+
+**Open for the user (and the lawyer) before WhatsApp campaigns go on in production:**
+1. The approved privacy notice names Meta only as the form's owner. Campaign messages go through Meta's WhatsApp with the person's number and first name. Does "Com quem os dados são compartilhados" need a line for it?
+2. How long a closed aceite is kept as the store's proof of consent and of the stop, and whether "Apagar dados" also erases that proof. Until answered, it is kept and shown only in the history.
+3. Without coexistence, the replies to campaigns reach no one. Should Encomendo refuse a number that is not also in the WhatsApp Business app?
+4. The Finalizar hint that names the store: confirm with the lawyer, with the box's words unchanged.
+
+### Phase 5, decided while building
+
+- **Webhook function:** WhatsApp events have their own webhook function, `meta_whatsapp_event()`. Like the lead one, it is owned by `encomendo_meta_fn`, runs in an empty scope only, and finds the store by `waba_id`.
+- **When events are kept:**
+  - WhatsApp events are stored and applied whenever `META_ENABLED` is on, whether campaigns are served or not, so a "Parar" is never lost.
+  - Sending and the daily account read need campaigns to be served.
+  - A stop's number is erased from the event once it is applied.
+- **Erasure:**
+  - The 30-day erasure of recipients runs for every store, suspended ones included.
+  - The 12-month Interessado job closes only an aceite whose source is `lead_form`.
+  - "Apagar dados" by a member closes the number's open aceite, whatever its source.
+- **Template names at Meta** are the store's name plus 8 hex characters of the template id. `{{1}}` may not open or close the body.
+- **Sending:**
+  - The rate is fixed when "Enviar" is confirmed.
+  - A send whose answer was lost counts as failed and is never retried.
+  - The daily-limit window ends 24 hours after the oldest send.
+  - The two forms of a number, with or without the ninth digit, count as one person.
+- **A stop word** may carry punctuation around it ("Parar!", "PARE.").
+- **The registration PIN** of a new number is random and never kept, because Encomendo registers a number only once.
+- **A campaign that never ends** is cancelled by the system (the user's decision, 2026-12-04):
+  - A campaign in `sending` whose last progress is more than 30 days old, the last person Meta accepted or, when nobody was sent, the start, is cancelled with `CancelReason` `stalled` ("Cancelada: a campanha ficou parada por mais de 30 dias."). Any person sent resets the clock.
+  - It does not matter what holds it: a billing, quality or account issue, a paused template or a suspended store.
+  - People not reached become `not_sent`, and the end time starts the 30-day erasure, so the recipients' numbers do not outlive a held campaign.
+  - The worker checks every store, suspended ones included, in the store's system scope, as the erasure does (`PlatformStores.WithCampaignsToCancel`, then `ForSystem.CancelStalled`), whatever `META_ENABLED` and campaigns served say.
+
+### Phase 5, open (gate production with `META_WHATSAPP_CONFIG_ID` empty)
+
+- The four points for the user and the lawyer listed under "Phase 5, decided while writing the contract".
+- **WhatsApp status rows** in `meta_events` have no retention purge yet.
+- **The store page's insert of a `finalizar` aceite** does not check `order_number` in RLS. The app always writes the real number, so this would only be defence in depth.
+

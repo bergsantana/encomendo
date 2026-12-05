@@ -84,7 +84,7 @@ func (tt tenantTable) can(op string) bool { return strings.Contains(tt.grants, o
 // TestEveryTenantTableIsListed fails when a migration adds one that is
 // missing here.
 var tenantTables = slices.Concat(platformTables, catalogTables, orderTables, purchasingTables, m6Tables, m7Tables, m10Tables,
-	m11Tables, metaTables, leadTables, measureTables)
+	m11Tables, metaTables, leadTables, measureTables, campaignTables)
 
 // platformTables are the tables of milestone 2.
 var platformTables = []tenantTable{

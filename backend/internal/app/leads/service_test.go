@@ -34,6 +34,7 @@ type world struct {
 	outbox *sharedfake.Events
 	clock  *sharedfake.Clock
 	cache  *sharedfake.Cache
+	news   *newsSpy
 }
 
 func newWorld(t *testing.T) *world {
@@ -42,7 +43,7 @@ func newWorld(t *testing.T) *world {
 	ids := sharedfake.NewIDs(clock)
 	w := &world{
 		t: t, repo: fake.NewLeads(), events: fake.NewEvents(ids, clock), forms: fake.NewForms(),
-		outbox: sharedfake.NewEvents(), clock: clock, cache: sharedfake.NewCache(clock),
+		outbox: sharedfake.NewEvents(), clock: clock, cache: sharedfake.NewCache(clock), news: &newsSpy{},
 	}
 	refs := fake.NewRefs()
 	refs.AddAd(storeA, adA, "Banco de couro", "9001")
@@ -51,7 +52,7 @@ func newWorld(t *testing.T) *world {
 		Names: fake.Names{ana: "Ana"}, WhatsApp: fake.WhatsApp{}, Store: fake.Store{Name: "Alta RPM", Location: time.UTC},
 		Privacy: fake.Privacy{storeA: {StoreName: "Alta RPM", CNPJ: "12ABC34501DE35", WhatsApp: "5592991234567", Email: "loja@a.com"}},
 		Forms:   w.forms, Events: w.events, Publisher: w.outbox, Cache: w.cache, Tx: sharedfake.NewTxManager(),
-		Clock: clock, IDs: ids,
+		Clock: clock, IDs: ids, News: w.news,
 	})
 	if err != nil {
 		t.Fatal(err)

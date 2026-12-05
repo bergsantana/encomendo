@@ -75,6 +75,7 @@ func Catalogue() []Table {
 		teamTables(), {settingsTable(), paymentAccountTable()}, catalogTables(), supplierTables(), customerTables(),
 		orderTables(), purchasingTables(), stockTables(), productionTables(), {storefrontTable()}, shippingTables(),
 		{metaConnectionTable(), adTable(), adsSettingsTable(), leadTable(), adSourceTable()},
+		campaignTables(),
 	} {
 		out = append(out, group...)
 	}
@@ -155,6 +156,58 @@ func adSourceTable() Table {
 			{Column: "match_expires_at", Label: "Dados de medição até", Kind: KindDateTime},
 			{Column: "stopped_at", Label: "Medição parada em", Kind: KindDateTime},
 		}}
+}
+
+// campaignTables are Campanhas de WhatsApp (ADR 0043, phase 5). The token
+// never reaches the log (audit_row drops *_ciphertext and *_key_id), nor an
+// aceite's number (0039), so an aceite has no label and the screen shows the
+// kind's word. Meta's ids stay in the rows but are never shown; the
+// recipients are not audited.
+func campaignTables() []Table {
+	return []Table{
+		{Name: "whatsapp_accounts", Area: AreaSettings, Subject: SubjectSettings, Fields: []Field{
+			{Column: "state", Label: "WhatsApp para campanhas", Kind: KindText, Values: map[string]string{
+				"connected": "Conectado", "needs_reconnect": "Precisa reconectar",
+			}},
+			{Column: "display_name", Label: "Nome exibido", Kind: KindText},
+			{Column: "coexistence", Label: "Também no WhatsApp Business", Kind: KindBool},
+		}},
+		{Name: "consents", Area: AreaAds, Subject: SubjectNewsConsent, IDColumn: "id", Fields: []Field{
+			{Column: "source", Label: "Aceite dado por", Kind: KindText, Values: map[string]string{
+				"finalizar": "Pedido na página da loja", "staff": "Equipe", "lead_form": "Formulário da Meta",
+			}},
+			{Column: "close_source", Label: "Fim do aceite", Kind: KindText, Values: map[string]string{
+				"reply_stop": "Respondeu Parar", "staff": "Equipe", "whatsapp_stop": "Parou as ofertas no WhatsApp",
+				"erased": "Dados apagados",
+			}, Null: "Aberto"},
+		}},
+		{Name: "message_templates", Area: AreaAds, Subject: SubjectMessageTemplate, IDColumn: "id", Label: text("name"),
+			Fields: []Field{
+				{Column: "name", Label: "Nome", Kind: KindText},
+				{Column: "status", Label: "Situação", Kind: KindText, Values: map[string]string{
+					"pending": "Em análise", "approved": "Aprovado", "rejected": "Recusado", "paused": "Pausado",
+					"disabled": "Desativado",
+				}},
+				{Column: "rejection_reason", Label: "Motivo da Meta", Kind: KindText},
+				{Column: "deleted_at", Label: "Modelo", Kind: KindText, Opaque: &Opaque{Set: "excluído", Changed: "excluído"}},
+			}},
+		{Name: "campaigns", Area: AreaAds, Subject: SubjectCampaign, IDColumn: "id", Label: text("name"), CurrencyColumn: "currency",
+			Fields: []Field{
+				{Column: "name", Label: "Nome", Kind: KindText},
+				{Column: "status", Label: "Situação", Kind: KindText, Values: map[string]string{
+					"draft": "Rascunho", "sending": "Enviando", "sent": "Enviada", "cancelled": "Cancelada",
+				}},
+				{Column: "rate_cents", Label: "Custo estimado por mensagem", Kind: KindMoney},
+				{Column: "issue", Label: "Envio parado", Kind: KindText, Values: map[string]string{
+					"whatsapp_reconnect": "Reconectar o WhatsApp", "billing": "Forma de pagamento",
+					"template_paused": "Modelo pausado",
+				}, Null: "Nenhum"},
+				{Column: "cancel_reason", Label: "Motivo do cancelamento", Kind: KindText, Values: map[string]string{
+					"staff": "Pela equipe", "whatsapp_disconnected": "WhatsApp desconectado",
+					"template_disabled": "Modelo desativado pela Meta", "stalled": "Parada há mais de 30 dias",
+				}},
+			}},
+	}
 }
 
 // tableNamed returns the catalogue entry of a table, and false when the

@@ -12,6 +12,9 @@ import { nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 
 import { usePermission } from '../../../composables/usePermission'
+import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
+import NewsConsentSection from '../../campanhas/components/NewsConsentSection.vue'
+import { firstWord } from '../../campanhas/labels'
 import CustomerForm from '../components/CustomerForm.vue'
 import CustomersToolbar from '../components/CustomersToolbar.vue'
 import CustomerTable from '../components/CustomerTable.vue'
@@ -42,6 +45,7 @@ const {
   timeZone,
 } = storeToRefs(store)
 const canWrite = usePermission('customer:write')
+const { campaignsEnabled } = storeToRefs(useStoreFeaturesStore())
 const route = useRoute()
 const router = useRouter()
 const status = useTemplateRef<HTMLElement>('status')
@@ -161,7 +165,17 @@ const noSearch = (): boolean => query.value.trim() === ''
       @save="save"
       @cancel="close"
       @reload="store.reloadCustomer()"
-    />
+    >
+      <template
+        v-if="editing && campaignsEnabled"
+        #news
+      >
+        <NewsConsentSection
+          :subject="{ kind: 'customer', id: editing.id }"
+          :first-name="firstWord(editing.name)"
+        />
+      </template>
+    </CustomerForm>
   </section>
 </template>
 

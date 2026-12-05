@@ -30,6 +30,9 @@ type Deps struct {
 	// ADR 0043, phase 4); nil with META_ENABLED off, when no page measures
 	// nor links to the privacy notice.
 	Measuring AdMeasuring
+	// News answers whether Finalizar asks for the aceite de novidades
+	// (app/campaigns, ADR 0043, phase 5); nil with META_ENABLED off.
+	News NewsAsking
 	// BaseDomain is the domain the stores live under ("encomendo.com.br"),
 	// for the address in the head tags.
 	BaseDomain string
@@ -52,7 +55,15 @@ func (s *Service) Page(ctx context.Context) (PageView, error) {
 		return PageView{}, err
 	}
 	v := PageView{PageFacts: facts, WhatsAppURL: s.link(facts.WhatsAppPhone, StoreText)}
-	if !facts.Published || s.d.Measuring == nil {
+	if !facts.Published {
+		return v, nil
+	}
+	if s.d.News != nil {
+		if v.AsksWhatsappNews, err = s.d.News.Asks(ctx); err != nil {
+			return PageView{}, fmt.Errorf("read whether the store asks for news: %w", err)
+		}
+	}
+	if s.d.Measuring == nil {
 		return v, nil
 	}
 	v.PrivacyNotice = true

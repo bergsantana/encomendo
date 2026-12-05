@@ -29,6 +29,7 @@ const shipping = useCartShipping({ auto: true })
 const form = useTemplateRef<HTMLFormElement>('form')
 const noteId = useId()
 const noteErrorId = `${noteId}-error`
+const newsHintId = `${noteId}-news`
 
 const draft = computed(() => checkout.draft)
 const errors = computed(() => checkout.errors)
@@ -120,6 +121,25 @@ async function send(): Promise<void> {
           hint="Opcional. Enviamos a confirmação e o link do pedido."
           :error="errors.email"
         />
+        <div
+          v-if="page.page?.asksWhatsappNews"
+          class="checkout__news"
+        >
+          <label class="enc-check">
+            <input
+              v-model="checkout.whatsappNews"
+              type="checkbox"
+              :aria-describedby="newsHintId"
+            >
+            Quero receber novidades da loja pelo WhatsApp
+          </label>
+          <p
+            :id="newsHintId"
+            class="checkout__hint"
+          >
+            {{ page.page.name }} envia ofertas e novidades pelo WhatsApp. Para parar, é só responder Parar.
+          </p>
+        </div>
       </fieldset>
 
       <fieldset class="checkout__group">
@@ -329,6 +349,15 @@ async function send(): Promise<void> {
 .checkout__pickup,
 .checkout__account {
   margin: 0;
+}
+.checkout__news {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.checkout__hint {
+  margin: 0;
+  color: var(--enc-ink-secondary);
 }
 .checkout__shipping {
   display: grid;

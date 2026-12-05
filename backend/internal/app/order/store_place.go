@@ -34,6 +34,11 @@ type StorePlaceInput struct {
 	// Measurement is set only with "Aceitar" on the measuring notice (ADR
 	// 0043, phase 4); it is ignored while the store does not measure.
 	Measurement *MeasurementInput
+	// WhatsappNews is the checked box "Quero receber novidades da loja pelo
+	// WhatsApp" (ADR 0043, phase 5): it opens the store's aceite for the
+	// typed WhatsApp, in the order's transaction, while the store asks. An
+	// unchecked box changes nothing: it is never a stop.
+	WhatsappNews bool
 }
 
 // ContactInput is what the client typed in "Seus dados".
@@ -269,7 +274,11 @@ func (s *Service) place(ctx context.Context, in StorePlaceInput, p placing, w wr
 	if err := s.publish(ctx, placedEvents(o)); err != nil {
 		return StorePlacedView{}, err
 	}
-	if err := s.measurePlaced(ctx, in.Measurement, placedOrder{order: o, w: w, phone: p.phone}); err != nil {
+	placed := placedOrder{order: o, w: w, phone: p.phone}
+	if err := s.measurePlaced(ctx, in.Measurement, placed); err != nil {
+		return StorePlacedView{}, err
+	}
+	if err := s.newsPlaced(ctx, in.WhatsappNews, placed); err != nil {
 		return StorePlacedView{}, err
 	}
 	if !p.caller.Client.IsZero() {

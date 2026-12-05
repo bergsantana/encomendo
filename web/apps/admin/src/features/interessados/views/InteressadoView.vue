@@ -21,6 +21,8 @@ import { formatCivilDate, formatDate } from '../../../format'
 import { formatWhatsapp } from '../../../phone'
 import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import ConfirmDialog from '../../anuncios/components/ConfirmDialog.vue'
+import NewsConsentSection from '../../campanhas/components/NewsConsentSection.vue'
+import { firstWord } from '../../campanhas/labels'
 import EditLeadDialog from '../components/EditLeadDialog.vue'
 import LeadHistory from '../components/LeadHistory.vue'
 import LeadStatusBadge from '../components/LeadStatusBadge.vue'
@@ -30,12 +32,17 @@ import { useLeadStore } from '../leadStore'
 
 const store = useLeadStore()
 const { lead, loading, loadError, notFound, notice, actionError, conflict, busy, offerTalking, moves, editError, editFieldErrors, noteError, noteFieldErrors } = storeToRefs(store)
-const { timeZone } = storeToRefs(useStoreFeaturesStore())
+const features = useStoreFeaturesStore()
+const { timeZone, campaignsEnabled } = storeToRefs(features)
 const canWrite = usePermission('order:write')
 const canManage = usePermission('order:manage')
 const route = useRoute()
 const router = useRouter()
 
+const eraseMessage = computed(
+  () =>
+    `O nome, o WhatsApp, o e-mail, as respostas e as observações são apagados para sempre. Os pedidos e os clientes não mudam.${campaignsEnabled.value ? ' Se recebia novidades pelo WhatsApp, deixa de receber.' : ''}`,
+)
 const asking = ref<'edit' | 'note' | 'erase' | 'converted' | null>(null)
 const leadId = computed(() => String(route.params.leadId))
 /** acting is true for an Interessado whose data are still there and who can still be acted on. */
@@ -263,6 +270,12 @@ async function reload(): Promise<void> {
         </BaseButton>
       </div>
 
+      <NewsConsentSection
+        v-if="!lead.anonymized && campaignsEnabled"
+        :subject="{ kind: 'lead', id: lead.id }"
+        :first-name="firstWord(lead.name ?? '')"
+      />
+
       <LeadHistory
         :entries="lead.entries"
         :truncated="lead.entriesTruncated"
@@ -304,7 +317,7 @@ async function reload(): Promise<void> {
     <ConfirmDialog
       v-if="asking === 'erase' && lead"
       :title="`Apagar os dados de ${lead.name ?? ''}?`"
-      message="O nome, o WhatsApp, o e-mail, as respostas e as observações são apagados para sempre. Os pedidos e os clientes não mudam."
+      :message="eraseMessage"
       confirm="Apagar dados"
       :busy="busy"
       @confirm="confirmErase"

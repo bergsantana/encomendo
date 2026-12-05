@@ -4,7 +4,8 @@
  * screen sheet on the phone). Roles with `customer:write` get the form with
  * its addresses; the others get the same customer as labelled lines and
  * "Fechar". The customer's orders show for both. The form holds the draft and
- * hands it to the store on "Salvar".
+ * hands it to the store on "Salvar". The `news` slot holds "Novidades pelo
+ * WhatsApp" of a saved customer, which the screen fills (ADR 0043, phase 5).
  */
 import type { Customer, OrderSummary } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput, DocumentField } from '@encomendo/ui'
@@ -149,6 +150,8 @@ function removeAddress(index: number): void {
         :capped="ordersCapped"
       />
 
+      <slot name="news" />
+
       <div class="buttons enc-sheet-actions">
         <BaseButton
           variant="primary"
@@ -174,6 +177,7 @@ function removeAddress(index: number): void {
         :error="ordersError"
         :capped="ordersCapped"
       />
+      <slot name="news" />
       <div class="buttons enc-sheet-actions">
         <BaseButton @click="emit('cancel')">
           Fechar

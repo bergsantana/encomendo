@@ -81,6 +81,11 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	code := r.Form.Get("code")
+	if waba, ok := s.wa.codes[code]; ok {
+		delete(s.wa.codes, code)
+		writeJSON(w, http.StatusOK, map[string]any{"access_token": s.signupToken(waba), "token_type": "bearer"})
+		return
+	}
 	if !s.codes[code] {
 		graphError(w, http.StatusBadRequest, 100, "OAuthException", "This authorization code has been used.")
 		return

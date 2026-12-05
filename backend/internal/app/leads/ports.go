@@ -226,3 +226,12 @@ type LeadNotice struct {
 type StaffMailer interface {
 	SendLeadNotice(ctx context.Context, n LeadNotice) error
 }
+
+// News is the campaigns context's side of Interessados (ADR 0043, phase 5),
+// in the caller's transaction and scope: a form whose opt-in was yes opens a
+// lead_form aceite for the WhatsApp, and an erasure closes the number's open
+// aceite as erased.
+type News interface {
+	OpenFromLeadForm(ctx context.Context, phone string, lead shared.ID, at time.Time) error
+	CloseErased(ctx context.Context, phone string, by shared.UserID, at time.Time) error
+}

@@ -43,8 +43,12 @@ type Options struct {
 	// time.Now.
 	Now func() time.Time
 	// WebhookURL is where SendLead posts the signed leadgen webhook (the
-	// API's /api/v1/webhooks/meta); empty keeps the lead without posting.
+	// API's /api/v1/webhooks/meta), and the WhatsApp levers theirs; empty
+	// keeps the lead or the event without posting.
 	WebhookURL string
+	// WhatsAppConfigID is the Embedded Signup configuration
+	// (META_WHATSAPP_CONFIG_ID); when set, the fake signup page checks it.
+	WhatsAppConfigID string
 }
 
 // business is one Meta business portfolio: a store's, made by an approved
@@ -65,6 +69,9 @@ type token struct {
 	business *business
 	page     string // set for a Page token
 	revoked  bool
+	// wabas are the WhatsApp Business accounts an Embedded Signup token
+	// was granted (ADR 0043, phase 5).
+	wabas []string
 }
 
 // Server is the fake. Its methods are safe for concurrent use.
@@ -83,12 +90,13 @@ type Server struct {
 	ads        adsState
 	leads      map[string]*lead
 	received   []ReceivedEvent
+	wa         waState
 }
 
 // New builds a Server.
 func New(opts Options) *Server {
 	s := &Server{opts: opts, codes: map[string]bool{}, tokens: map[string]*token{}, subscribed: map[string][]string{},
-		ads: newAdsState(), leads: map[string]*lead{}}
+		ads: newAdsState(), leads: map[string]*lead{}, wa: newWAState()}
 	s.mux = s.routes()
 	return s
 }
@@ -120,6 +128,7 @@ func (s *Server) routes() *http.ServeMux {
 	for edge, kind := range map[string]string{"campaigns": "campaign", "adsets": "adset", "adcreatives": "creative", "ads": "ad"} {
 		mux.HandleFunc("POST /{version}/{id}/"+edge, s.graph(s.create(kind)))
 	}
+	s.whatsAppRoutes(mux)
 	s.devRoutes(mux)
 	return mux
 }

@@ -94,7 +94,7 @@ func (s *Server) datasets(w http.ResponseWriter, r *http.Request, t *token) {
 // ad's review, a lead form's privacy link, or any other object the fake
 // made.
 func (s *Server) object(w http.ResponseWriter, r *http.Request, t *token) {
-	if s.readLead(w, r.PathValue("id"), t) {
+	if s.readLead(w, r.PathValue("id"), t) || s.readWhatsApp(w, r.PathValue("id"), t) {
 		return
 	}
 	b := businessOf(w, t)
@@ -138,6 +138,10 @@ func (s *Server) object(w http.ResponseWriter, r *http.Request, t *token) {
 // token subscribes it, as Meta asks.
 func (s *Server) subscribe(w http.ResponseWriter, r *http.Request, t *token) {
 	id := r.PathValue("id")
+	if s.isWABA(id) {
+		s.waSubscribe(w, id, t, true)
+		return
+	}
 	if t.page != id {
 		graphError(w, http.StatusForbidden, 210, "OAuthException", "This call requires a Page access token.")
 		return

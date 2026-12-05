@@ -53,6 +53,13 @@ export function subjectPhrase(subject: AuditSubject): Phrase {
     // An Interessado's name never reaches the audit log (ADR 0043, phase 3), so the subject is always unnamed.
     case 'lead':
       return { text: 'um interessado', feminine: false, plural: false }
+    case 'message_template':
+      return { text: named('o modelo de mensagem', label), feminine: false, plural: false }
+    case 'campaign':
+      return { text: named('a campanha', label), feminine: true, plural: false }
+    // An aceite is tied to a phone number, which never reaches the audit log (ADR 0043, phase 5).
+    case 'news_consent':
+      return { text: 'um aceite de novidades', feminine: false, plural: false }
     case 'storefront':
       return { text: 'a página da loja', feminine: true, plural: false }
     case 'invitation':

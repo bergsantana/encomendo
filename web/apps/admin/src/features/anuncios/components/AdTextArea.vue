@@ -6,7 +6,7 @@
  * linked by aria-describedby.
  */
 import { IconAlertCircle } from '@encomendo/ui'
-import { computed, useId } from 'vue'
+import { computed, nextTick, useId, useTemplateRef } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -22,8 +22,26 @@ const props = withDefaults(
 const model = defineModel<string>({ required: true })
 
 const id = useId()
+const area = useTemplateRef<HTMLTextAreaElement>('area')
 const invalid = computed(() => props.error !== null && props.error !== '')
 const describedBy = computed(() => [invalid.value ? `${id}-error` : null, props.hint ? `${id}-hint` : null, `${id}-count`].filter((part) => part !== null).join(' '))
+
+/**
+ * insertAtCaret puts `text` where the caret is (or replaces the selection),
+ * keeps the field's value in step and leaves the caret after it, so a button
+ * such as "Inserir primeiro nome" works like typing.
+ */
+async function insertAtCaret(text: string): Promise<void> {
+  const element = area.value
+  const start = element?.selectionStart ?? model.value.length
+  const end = element?.selectionEnd ?? model.value.length
+  model.value = `${model.value.slice(0, start)}${text}${model.value.slice(end)}`
+  await nextTick()
+  element?.focus()
+  element?.setSelectionRange(start + text.length, start + text.length)
+}
+
+defineExpose({ insertAtCaret })
 </script>
 
 <template>
@@ -34,6 +52,7 @@ const describedBy = computed(() => [invalid.value ? `${id}-error` : null, props.
     >{{ label }}</label>
     <textarea
       :id="id"
+      ref="area"
       v-model="model"
       :rows="rows"
       :aria-invalid="invalid ? 'true' : undefined"

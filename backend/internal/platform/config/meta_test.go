@@ -196,3 +196,34 @@ func TestLoad_MetaTestEventCode(t *testing.T) {
 		t.Fatalf("Load = %q, %v; want the code kept", cfg.Meta.TestEventCode, err)
 	}
 }
+
+// Campanhas de WhatsApp are served only with META_WHATSAPP_CONFIG_ID set,
+// coexistence is off and the rate 32 centavos unless set (ADR 0043, phase
+// 5).
+func TestLoad_MetaWhatsApp(t *testing.T) {
+	t.Parallel()
+	cfg, err := Load(env(withMeta()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := cfg.Meta; m.CampaignsServed() || m.WhatsAppCoexistence || m.WhatsAppRateCents != DefaultWhatsAppRateCents {
+		t.Errorf("defaults = %+v", m)
+	}
+	cfg, err = Load(env(withMeta("META_WHATSAPP_CONFIG_ID", "3000000001", "META_WHATSAPP_COEXISTENCE", "true",
+		"WHATSAPP_MARKETING_RATE_CENTS", "35")))
+	if m := cfg.Meta; err != nil || !m.CampaignsServed() || !m.WhatsAppCoexistence || m.WhatsAppRateCents != 35 {
+		t.Errorf("set = %+v, %v", m, err)
+	}
+	for name, kv := range map[string][]string{
+		"a config of text": {"META_WHATSAPP_CONFIG_ID", "campanhas"},
+		"a zero rate":      {"WHATSAPP_MARKETING_RATE_CENTS", "0"},
+		"a negative rate":  {"WHATSAPP_MARKETING_RATE_CENTS", "-1"},
+	} {
+		if _, err := Load(env(withMeta(kv...))); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if (Meta{WhatsAppConfigID: "3000000001"}).CampaignsServed() {
+		t.Error("campaigns served with META_ENABLED off")
+	}
+}

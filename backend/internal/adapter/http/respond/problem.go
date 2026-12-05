@@ -172,6 +172,9 @@ type Problem struct {
 	// RetryAt comes with budget_change_limit only: when Meta allows the
 	// next budget change (ADR 0043).
 	RetryAt *time.Time `json:"retryAt,omitempty"`
+	// AudiencePreview comes with audience_changed only: the campaign's new
+	// count and cost (dto.AudiencePreview; ADR 0043, phase 5).
+	AudiencePreview any `json:"audiencePreview,omitempty"`
 
 	// retryAfter is the wait a 429 carries in Retry-After, when the error
 	// that caused it knows one.
@@ -360,6 +363,9 @@ func problemFor(err error) Problem {
 			return p
 		}
 		if p, ok := leadsProblemFor(err); ok {
+			return p
+		}
+		if p, ok := campaignsProblemFor(err); ok {
 			return p
 		}
 	}

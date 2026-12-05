@@ -4,7 +4,9 @@
  * connection and, for the Dono (`ads:connect`), the way to connect, choose
  * the Page, the ad account and the dataset, and disconnect. Everyone else
  * reads the state without buttons. Under it, "Privacidade" holds the store's own
- * privacy link for the lead forms (every role reads, the Dono saves). Back from Meta the callback comes to this
+ * privacy link for the lead forms (every role reads, the Dono saves), and
+ * "WhatsApp para campanhas" holds the store's WhatsApp account for campaigns
+ * (phase 5). Back from Meta the callback comes to this
  * page with `?meta=<outcome>#anuncios`: the section shows that one message
  * and drops the query. With the server's `META_ENABLED` off the API answers
  * 404 and nothing is drawn. It composes the store's state; the API checks the
@@ -21,6 +23,7 @@ import MetaAssetsForm from './MetaAssetsForm.vue'
 import MetaConnectionCard from './MetaConnectionCard.vue'
 import PrivacySettings from './PrivacySettings.vue'
 import { useAdsSettingsStore } from './store'
+import WhatsAppSection from './WhatsAppSection.vue'
 
 const store = useAdsSettingsStore()
 const { connection, available, loadError, assets, assetsError, replacing, choosing, choiceSaving, choiceError, choiceFieldErrors, notice, actionError, connecting, disconnecting } = storeToRefs(store)
@@ -113,6 +116,7 @@ onMounted(async () => {
         @disconnect="store.disconnect()"
       />
       <PrivacySettings />
+      <WhatsAppSection />
     </template>
   </PageSection>
 </template>

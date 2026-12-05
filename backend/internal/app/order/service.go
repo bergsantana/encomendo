@@ -32,7 +32,10 @@ type Deps struct {
 	// phase 4). Nil means META_ENABLED is off: a store page order keeps no
 	// measuring. Measurements is always set: "Parar a medição" and the
 	// staff view work whatever the switch says.
-	Measuring    AdMeasuring
+	Measuring AdMeasuring
+	// News opens the aceite de novidades of a checked Finalizar box (ADR
+	// 0043, phase 5); nil with META_ENABLED off.
+	News         News
 	Measurements Measurements
 	Repo         Repository
 	Catalog      Catalog

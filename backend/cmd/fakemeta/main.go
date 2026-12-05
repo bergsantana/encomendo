@@ -16,16 +16,30 @@
 //	FAKEMETA_LOGIN_CONFIG_ID  the login configuration; default: any
 //	FAKEMETA_TOKEN_LIFE       expires_in of the tokens, in seconds; default 0,
 //	                          tokens that do not expire
-//	FAKEMETA_WEBHOOK_URL      where a test form's signed leadgen webhook is
-//	                          posted, the API's /api/v1/webhooks/meta;
-//	                          default: none, the lead is only kept
+//	FAKEMETA_WEBHOOK_URL      where a test form's signed leadgen webhook,
+//	                          and the WhatsApp levers' webhooks, are posted:
+//	                          the API's /api/v1/webhooks/meta; default:
+//	                          none, the lead or event is only kept
+//	FAKEMETA_WHATSAPP_CONFIG_ID  the Embedded Signup configuration
+//	                          (META_WHATSAPP_CONFIG_ID); default: any
 //
 // The dialog is at /{version}/dialog/oauth, the levers at /dev: an outage,
 // the rate limit, revoking the tokens, and for ads (ADR 0043, phase 2)
 // approving or rejecting an ad, an ad account's payment issue and a day of
 // results, and for Interessados (phase 3) "Enviar formulário de teste"
 // (also POST /dev/leads, as JSON) and the lead forms' privacy links
-// (GET /dev/leadforms).
+// (GET /dev/leadforms). For Campanhas de WhatsApp (phase 5) it serves a fake
+// JavaScript SDK at /sdk.js whose FB.login opens the fake Embedded Signup
+// page (/dev/whatsapp/signup), and the levers under /dev/whatsapp:
+// the state as JSON (GET /dev/whatsapp), a signup without the browser
+// (POST /dev/whatsapp/signup, kind=cloud|coexistence|no_billing), a
+// template's review (POST /dev/whatsapp/templates/review, id, event,
+// reason), a message delivered, read or failed (POST
+// /dev/whatsapp/messages/status, id, status, code), a person's reply
+// such as "Parar" (POST /dev/whatsapp/messages/inbound, waba, from, text),
+// a limit change (POST /dev/whatsapp/quality, waba, tier) and the payment
+// method (POST /dev/whatsapp/billing, waba, ready=1|0|empty). Each answers
+// JSON when asked with Accept: application/json.
 package main
 
 import (
@@ -79,7 +93,7 @@ func run(log *slog.Logger, getenv func(string) string) error {
 func settings(getenv func(string) string) (metafake.Options, string, error) {
 	opts := metafake.Options{
 		AppID: getenv("FAKEMETA_APP_ID"), AppSecret: getenv("FAKEMETA_APP_SECRET"), LoginConfigID: getenv("FAKEMETA_LOGIN_CONFIG_ID"),
-		WebhookURL: getenv("FAKEMETA_WEBHOOK_URL"),
+		WebhookURL: getenv("FAKEMETA_WEBHOOK_URL"), WhatsAppConfigID: getenv("FAKEMETA_WHATSAPP_CONFIG_ID"),
 	}
 	if u := opts.WebhookURL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		return metafake.Options{}, "", fmt.Errorf("FAKEMETA_WEBHOOK_URL must be an http(s) address, got %q", u)

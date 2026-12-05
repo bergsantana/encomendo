@@ -98,6 +98,12 @@ info:
     `fromAd` and `measurement` on `Order`, and `orders` and `ordersValue`
     on `AdTotals` and `AdSummary`).
 
+    Phase 5 of ADR 0043 (Campanhas de WhatsApp, tag `campaigns`) served
+    its operations and removed their marks, with its fields on the
+    operations served before it (`asksWhatsappNews` on `StorePage`,
+    `whatsappNews` on `StoreOrderRequest`, and the WhatsApp changes of
+    `receiveMetaWebhook`). No operation is written ahead now.
+
     ## Rate limits on every route (ADR 0034, amending ADR 0021)
 
     Every operation can answer `429` with `Retry-After`, except the two
@@ -246,6 +252,8 @@ tags:
     description: Anúncios na Meta — Configurações › Anúncios (Conectar a Meta), ads, Interessados and Campanhas de WhatsApp (ADR 0043). Served only with `META_ENABLED` on; off, every route answers 404.
   - name: leads
     description: Interessados — people who filled in a store's Meta form, or whom staff added by hand; one per WhatsApp number per store, staff data only (ADR 0043). Served only with `META_ENABLED` on; off, every route answers 404, except `getLeadsToday`, which answers no entries.
+  - name: campaigns
+    description: Campanhas de WhatsApp — the store's WhatsApp account ("Conectar o WhatsApp"), the aceite de novidades of customers and Interessados, modelos de mensagem and campaigns, sent through Meta's Marketing Messages API on the store's own WhatsApp account, the one exception to rule 8 (ADR 0043). Staff data only. Served only with `META_ENABLED` on and `META_WHATSAPP_CONFIG_ID` set; otherwise every route answers 404.
   - name: payments
     description: Pagamento online pelo Asaas — the owner's account and the order's Cobranças (ADR 0039). Served only with `ASAAS_ENABLED` on; off, every route answers 404.
 
@@ -4790,6 +4798,15 @@ paths:
           Only a body that breaks the schema is `400 invalid`.
         - Nothing of it is ever answered back (`StorePlacedOrder`), on
           tracking or in Minhas encomendas (rule 7).
+
+        **"Quero receber novidades da loja pelo WhatsApp"** (ADR 0043,
+        phase 5). `whatsappNews: true` is the client's
+        checked box, shown only while `StorePage.asksWhatsappNews` (sent
+        otherwise, it is ignored, as a page read from cache may send it).
+        In the order's transaction it opens the store's aceite de
+        novidades for `contact.phone`, source `finalizar`, with the order,
+        unless one is already open. An unchecked box changes nothing: it is
+        never a stop. Nothing of it is answered back.
       security:
         - {}
         - clientBearer: []
@@ -7756,7 +7773,7 @@ paths:
     post:
       tags: [leads]
       operationId: receiveMetaWebhook
-      summary: Meta posts the Pages' new form contacts (`leadgen`).
+      summary: Meta posts the Pages' new form contacts (`leadgen`) and the stores' WhatsApp events.
       description: |
         Public: Meta calls it, with no session and on no store host (ADR
         0043). `X-Hub-Signature-256` is `sha256=` and the hex HMAC-SHA256 of
@@ -7770,12 +7787,34 @@ paths:
         event holds Meta's ids only, never a person's data. The worker then
         reads the contact from Meta (`GET /{leadgen_id}`) with the store's
         token, at once, because Meta keeps it a limited time, and makes or
-        updates the Interessado.
+        updates the Interessado. From phase 5, a form whose opt-in answer is
+        yes also opens an aceite de novidades (source `lead_form`).
 
-        The answer comes before any call to Meta. A Page that is no store's,
-        a change of another field and another `object` are answered `200`
-        and dropped (WhatsApp's fields come in phase 5). One body may carry
-        changes of several Pages; each is stored for its own store. No
+        **WhatsApp (`object: whatsapp_business_account`; phase 5).** A
+        definer function of the same role (`meta_whatsapp_event`) finds the
+        store from the entry's `id`, the WhatsApp Business account, among
+        the connected ones (one account per store). It stores, once each:
+
+        - `messages` → `statuses[]`: Meta's message id, the status (`sent`,
+          `delivered`, `read`, `failed`), its time and the error code; never
+          the recipient's number. A message id that is no campaign's is
+          dropped by the worker.
+        - `messages` → `messages[]`: only a stop. A text or button reply
+          whose whole text, trimmed and without case or accents, is
+          "parar", "pare", "sair", "stop", "cancelar" or "descadastrar" is
+          stored with the sender's number and the message id; its text is
+          never stored. Every other incoming message is dropped unread:
+          Encomendo is not an inbox (the store answers in its WhatsApp
+          Business app).
+        - `message_template_status_update`: Meta's template id, the event
+          (`APPROVED`, `REJECTED`, `PAUSED`, `DISABLED`, …) and the reason.
+        - `phone_number_quality_update`: the number's new messaging limit,
+          which makes the worker read the account again.
+
+        The answer comes before any call to Meta. A Page or WhatsApp
+        account that is no store's, a change of another field and another
+        `object` are answered `200` and dropped. One body may carry changes
+        of several Pages or accounts; each is stored for its own store. No
         answer carries a body. Limits are per address (`meta-webhook`, 3000
         a minute), counted before the body is read. `404` when
         `META_ENABLED` is off.
@@ -8137,6 +8176,820 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Lead"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LeadConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns/whatsapp/signup:
+    post:
+      tags: [campaigns]
+      operationId: startWhatsAppSignup
+      summary: '"Conectar o WhatsApp": what the admin needs to open Meta''s Embedded Signup.'
+      description: |
+        Needs `ads:connect` (Dono). Answers the parameters of Meta's
+        Embedded Signup (v4, for a Tech Provider; ADR 0043): the app, the
+        Facebook Login for Business configuration `META_WHATSAPP_CONFIG_ID`,
+        the pinned Graph version and a `state`. The admin then loads Meta's
+        JavaScript SDK (only on this action, only in the admin, never on the
+        store page), calls `FB.login` with `config_id`, `response_type:
+        code`, `override_default_response_type: true` and `extras` (`setup:
+        {}`, `featureType` when given, `sessionInfoVersion`), and reads the
+        `WA_EMBEDDED_SIGNUP` message Meta posts from `https://www.facebook.com`
+        (`FINISH` or `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`: `waba_id`,
+        `phone_number_id`; `CANCEL`: "A conexão com o WhatsApp foi
+        cancelada."). Then it calls `completeWhatsAppSignup`.
+
+        `state` is single use, held 10 minutes and bound to this store and
+        this user; no cookie is needed, because the completion is an
+        authenticated call, not a browser redirect. Reconnecting is the same
+        call. In the Android shell Facebook refuses its login, so the screen
+        says "Para conectar o WhatsApp, abra o Encomendo no navegador."
+        `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyRequest"
+      responses:
+        "200":
+          description: What to open Meta's popup with.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsAppSignup"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns/whatsapp/account:
+    get:
+      tags: [campaigns]
+      operationId: getWhatsAppAccount
+      summary: Configurações › Anúncios › "WhatsApp para campanhas".
+      description: |
+        Needs `ads:read` (every role). The store's WhatsApp account as the
+        worker last read it from Meta (once a day, and at once on Meta's
+        quality and limit webhooks). Never carries a token. `404` when
+        WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The account (state `none` when the store never connected).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsAppAccount"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    post:
+      tags: [campaigns]
+      operationId: completeWhatsAppSignup
+      summary: Finishes "Conectar o WhatsApp" with what Meta's popup answered.
+      description: |
+        Needs `ads:connect` (Dono); the role is read again, as the Meta
+        callback does. The `state` must be one `startWhatsAppSignup` gave
+        this store and this user less than 10 minutes ago, and is spent
+        whatever the outcome. The server then:
+
+        1. exchanges `code` for the store's Business Integration System
+           User token and keeps it sealed (`META_TOKEN_KEYS`); it never
+           reaches an answer, a log or the audit log;
+        2. trusts the popup's ids only after Meta confirms them: `wabaId`
+           must be among the WhatsApp Business accounts the token was
+           granted (`debug_token`'s granular scopes) and `phoneNumberId`
+           one of that account's numbers;
+        3. reads the number, its display name, quality and messaging limit,
+           and whether it was onboarded with the WhatsApp Business app
+           (coexistence);
+        4. registers the number for the Cloud API when Meta asks it (not
+           with coexistence), and subscribes Encomendo's app to the
+           account's webhooks (`POST /{waba_id}/subscribed_apps`), so
+           message statuses, template reviews and "Parar" reach
+           `receiveMetaWebhook`.
+
+        A WhatsApp account or number already connected to another store is
+        `400 invalid` on `phoneNumberId` ("Este número de WhatsApp já está
+        conectado a outra loja do Encomendo."), so a webhook always names
+        one store. Connecting another account in place of the store's
+        keeps the templates of the old one as "De outra conta"
+        (`MessageTemplate.otherAccount`). `400 invalid` on `state`: "O
+        tempo para conectar acabou. Tente de novo."; `422
+        provider_refused`: Meta refused the code or the ids ("Não foi
+        possível conectar o WhatsApp. Tente de novo."); `503
+        provider_unavailable`. `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteWhatsAppSignupRequest"
+      responses:
+        "200":
+          description: The account, `connected`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsAppAccount"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/MetaRefused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/MetaUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    delete:
+      tags: [campaigns]
+      operationId: disconnectWhatsApp
+      summary: '"Desconectar" the WhatsApp: forgets the token.'
+      description: |
+        Needs `ads:connect` (Dono). Unsubscribes Encomendo's app from the
+        account when Meta answers, and forgets the token either way. A
+        campaign `sending` is cancelled by the system: what was sent stays
+        sent. Templates, campaigns and the aceites stay in Encomendo. The
+        number stays the store's at Meta. A store with no account answers
+        `204` too. `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Disconnected.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/message-templates:
+    get:
+      tags: [campaigns]
+      operationId: listMessageTemplates
+      summary: '"Modelos de mensagem": the store''s templates, newest first.'
+      description: |
+        Needs `ads:read` (every role). Read from Encomendo only: the review
+        status is what Meta's `message_template_status_update` webhook last
+        said. Deleted templates are left out. Works with the WhatsApp
+        account in any state. `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Every template of the store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageTemplateList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    post:
+      tags: [campaigns]
+      operationId: createMessageTemplate
+      summary: '"Novo modelo": writes a template and sends it to Meta''s review.'
+      description: |
+        Needs `ads:manage` (Dono, Admin). Requires `Idempotency-Key`. The
+        server creates a `MARKETING` template in `pt_BR` on the store's
+        WhatsApp account (`POST /{waba_id}/message_templates`) with:
+
+        - Meta's name, made by the server from `name` (lower case, no
+          accents, `_`, and a short suffix of the template's id), so the
+          store never types Meta's rules;
+        - the body, with `{{1}}` as the person's first name and "Maria" as
+          Meta's sample;
+        - the fixed footer "Para não receber mais, responda Parar.", on
+          every template: every message lets the person stop (ADR 0043);
+        - the optional URL button, with a fixed address on the store page:
+          `/` (`page`), `/kits/{id}`, `/monte?item={id}` or `/monte`
+          (`build`), as the ads link (no `utm_*`).
+
+        It answers the template `pending` ("Em análise"); Meta reviews it,
+        in general within 24 hours.
+
+        `400 invalid` on a field:
+        - `name`: "Dê um nome ao modelo." / "O nome é longo demais." (60)
+        - `body`: "Escreva a mensagem." / "A mensagem é longa demais."
+          (1024) / "Use {{1}}, o primeiro nome, uma vez só." / "Só {{1}}, o
+          primeiro nome, pode ficar entre chaves duplas." / "A mensagem
+          não pode começar nem terminar com {{1}}."
+        - `button.label`: "Escreva o texto do botão." / "O texto do botão
+          tem até 25 letras."
+        - `button.target`: an item or kit of the store, not archived and
+          published on the store page ("Este item não aparece na página da
+          loja." / "Este kit não aparece na página da loja.").
+
+        `409 whatsapp_not_connected`; `409 store_not_published` for a
+        button while the store page is off the air ("Publique a página da
+        loja antes de criar um modelo com botão."); `409 conflict` while
+        the same key is handled; `422 provider_refused` ("A Meta recusou o
+        modelo. Confira o texto e tente de novo."): nothing is kept; `422
+        idempotency_key_reused`; `503 provider_unavailable`: nothing is
+        kept, and a retry with the same key first looks the template up at
+        Meta by its name, so nothing is made twice. A replay answers `201`
+        with the template as it is now. `404` when WhatsApp campaigns are
+        off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewMessageTemplateRequest"
+      responses:
+        "201":
+          description: The template, in Meta's review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageTemplate"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CampaignConflict"
+        "422":
+          $ref: "#/components/responses/TemplateRefused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/MetaUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/message-templates/{templateId}:
+    delete:
+      tags: [campaigns]
+      operationId: deleteMessageTemplate
+      summary: '"Excluir" a template, here and at Meta.'
+      description: |
+        Needs `ads:manage` (Dono, Admin). Deletes it at Meta (best effort:
+        a template Meta no longer has, or one of another account, is only
+        removed here) and takes it off the list; campaigns already sent
+        keep its name in their history. `409 template_in_use` while a
+        campaign in `draft` or `sending` uses it ("Este modelo está em uma
+        campanha em rascunho ou em envio. Troque o modelo da campanha ou
+        cancele-a antes."), with `references` naming the campaigns. A
+        template already deleted answers `204`. `404` when WhatsApp
+        campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/TemplateId"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CampaignConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/MetaUnavailable"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns:
+    get:
+      tags: [campaigns]
+      operationId: listCampaigns
+      summary: '"Campanhas de WhatsApp": the store''s campaigns, newest first.'
+      description: |
+        Needs `ads:read` (every role). Counts only: no campaign answer ever
+        lists the people it went to or their numbers. Staff data, never on
+        the store page (rule 7). `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/CampaignStatusFilter"
+      responses:
+        "200":
+          description: One page of campaigns.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampaignPage"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    post:
+      tags: [campaigns]
+      operationId: createCampaign
+      summary: '"Nova campanha": saves a draft.'
+      description: |
+        Needs `ads:manage` (Dono, Admin). A draft sends nothing; any
+        template of the store's current WhatsApp account may be picked, but
+        only an approved one can be sent. `400 invalid` on a field:
+
+        - `name`: "Dê um nome à campanha, com até 100 letras."
+        - `templateId`: "Escolha um modelo." / "Este modelo é de outra
+          conta do WhatsApp."
+        - `audience`: "Escolha quem recebe."; `audience.days` "Informe de 1
+          a 365 dias."; `audience.leadStatus` "Escolha o status dos
+          interessados."
+
+        `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CampaignRequest"
+      responses:
+        "201":
+          description: The draft, with its audience counted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns/audience:
+    post:
+      tags: [campaigns]
+      operationId: previewCampaignAudience
+      summary: Counts who an audience reaches now, and the estimated cost.
+      description: |
+        Needs `ads:manage` (Dono, Admin). Nothing is written; the campaign
+        form calls it as the audience changes. The count and the cost are
+        the server's (`AudiencePreview`): only people with an open aceite
+        de novidades for this store, less those who received a campaign of
+        the store in the last 7 days and, when the template uses `{{1}}`,
+        those whose first name Encomendo does not know. `400` as in
+        `createCampaign`. `404` when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AudiencePreviewRequest"
+      responses:
+        "200":
+          description: The count and the cost.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudiencePreview"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns/{campaignId}:
+    get:
+      tags: [campaigns]
+      operationId: getCampaign
+      summary: One campaign, with its count (draft) or its results.
+      description: |
+        Needs `ads:read` (every role). A draft carries `preview`, counted
+        now; a campaign that started carries `results`, from Meta's status
+        webhook. `404` for no campaign of the store, and when WhatsApp
+        campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The campaign.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [campaigns]
+      operationId: updateCampaign
+      summary: Changes a draft's name, template or audience.
+      description: |
+        Needs `ads:manage` (Dono, Admin). Drafts only (`409
+        invalid_transition`: "Esta campanha já foi enviada."). `400` as in
+        `createCampaign`; `409 version_conflict` ("Esta campanha mudou.
+        Recarregue e tente de novo."). `404` when WhatsApp campaigns are
+        off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCampaignRequest"
+      responses:
+        "200":
+          description: The draft, saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CampaignConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    delete:
+      tags: [campaigns]
+      operationId: deleteCampaignDraft
+      summary: '"Excluir rascunho".'
+      description: |
+        Needs `ads:manage` (Dono, Admin). Drafts only (`409
+        invalid_transition`: "Só um rascunho pode ser excluído."). A draft
+        already deleted answers `204`. `404` when WhatsApp campaigns are
+        off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CampaignConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns/{campaignId}/send:
+    post:
+      tags: [campaigns]
+      operationId: sendCampaign
+      summary: '"Enviar campanha": fixes who receives it and hands it to the worker.'
+      description: |
+        Needs `ads:manage` (Dono, Admin). Requires `Idempotency-Key`. In one
+        transaction the server counts the audience again, as
+        `previewCampaignAudience` does, and when it still is
+        `expectedRecipients` it keeps one recipient per number, the price
+        per message of the moment (`WHATSAPP_MARKETING_RATE_CENTS`) and
+        moves the draft to `sending`. The answer comes before any message
+        goes; the worker then sends through the Marketing Messages API
+        (`POST /{phone_number_id}/marketing_messages`):
+
+        - only between 9h and 20h in the store's time zone;
+        - at most the account's messaging limit of people per 24 hours
+          (250 until the store's business is verified at Meta), so a big
+          audience takes several days (`AudiencePreview.sendingDays`);
+        - checking each person's aceite again just before sending: one who
+          said "Parar" meanwhile is not sent (`results.notSent`);
+        - at most once per person: a send whose answer was lost is never
+          tried again, and counts as failed.
+
+        **Refusals:**
+        - `400 invalid` on `audience`: "Não há ninguém com aceite para
+          receber esta campanha."
+        - `409 audience_changed`: the count is no longer
+          `expectedRecipients` ("O número de pessoas mudou. Confira e envie
+          de novo."); `audiencePreview` holds the new count and cost.
+        - `409 template_not_approved`: "Este modelo ainda não foi aprovado
+          pela Meta." (or is paused, disabled or of another account).
+        - `409 campaign_sending`: another campaign of the store is
+          sending ("Outra campanha está sendo enviada. Espere terminar ou
+          cancele-a."); one at a time shares Meta's daily limit fairly.
+        - `409 whatsapp_not_connected` and `409 whatsapp_not_ready` (no
+          payment method at Meta, or the number's name refused).
+        - `409 invalid_transition` ("Esta campanha já foi enviada."), `409
+          version_conflict`, `409 conflict` while the same key is handled,
+          `422 idempotency_key_reused`.
+
+        A replay (the same key and body) answers `200` with the campaign as
+        it is now. Meta charges each delivered message to the store's
+        WhatsApp account, never to Encomendo. `404` when WhatsApp campaigns
+        are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendCampaignRequest"
+      responses:
+        "200":
+          description: The campaign, `sending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CampaignConflict"
+        "422":
+          $ref: "#/components/responses/IdempotencyKeyReused"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/campaigns/{campaignId}/cancel:
+    post:
+      tags: [campaigns]
+      operationId: cancelCampaign
+      summary: '"Cancelar envio": stops what has not gone yet.'
+      description: |
+        Needs `ads:manage` (Dono, Admin). Only a `sending` campaign (`409
+        invalid_transition`: "Só uma campanha em envio pode ser
+        cancelada."). People not sent yet are never sent
+        (`results.notSent`); messages already with Meta stay sent and keep
+        their statuses. `409 version_conflict`. `404` when WhatsApp
+        campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "200":
+          description: The campaign, `cancelled`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Campaign"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/CampaignConflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/customers/{customerId}/whatsapp-news:
+    get:
+      tags: [campaigns, customers]
+      operationId: getCustomerNewsConsent
+      summary: The customer's "Novidades pelo WhatsApp", with its history.
+      description: |
+        Needs `order:read` (every role). The aceite belongs to the store and
+        the customer's WhatsApp number, whoever gave it: the same number as
+        an Interessado reads the same aceite. `404` for no customer of the
+        store, and when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CustomerId"
+      responses:
+        "200":
+          description: The aceite and its history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewsConsentState"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [campaigns, customers]
+      operationId: setCustomerNewsConsent
+      summary: Staff mark that the customer asked for news, or stop them.
+      description: |
+        Needs `order:write` (Dono, Admin, Funcionário): whoever serves the
+        client can record what the client asked, and stopping must never
+        wait for a manager. `subscribed: true` opens an aceite with source
+        `staff` and the member, only when none is open; `false` closes the
+        open one with source `staff`. Either is a no-op answering `200`
+        when it already holds, so it takes no `version`. Every change is a
+        new history line; nothing is rewritten. `404` when WhatsApp
+        campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CustomerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewsConsentRequest"
+      responses:
+        "200":
+          description: The aceite after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewsConsentState"
+        "400":
+          $ref: "#/components/responses/Invalid"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+
+  /api/v1/admin/leads/{leadId}/whatsapp-news:
+    get:
+      tags: [campaigns, leads]
+      operationId: getLeadNewsConsent
+      summary: The Interessado's "Novidades pelo WhatsApp", with its history.
+      description: |
+        Needs `order:read` (every role). As `getCustomerNewsConsent`, by
+        the Interessado's WhatsApp. An erased Interessado answers
+        `subscribed: false` and no history. `404` for no Interessado of the
+        store, and when WhatsApp campaigns are off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LeadId"
+      responses:
+        "200":
+          description: The aceite and its history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewsConsentState"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "5XX":
+          $ref: "#/components/responses/ServerFailure"
+    put:
+      tags: [campaigns, leads]
+      operationId: setLeadNewsConsent
+      summary: Staff mark that the Interessado asked for news, or stop them.
+      description: |
+        Needs `order:write`. As `setCustomerNewsConsent`. `409
+        lead_anonymized` for an erased Interessado ("Os dados deste
+        interessado foram apagados."). `404` when WhatsApp campaigns are
+        off.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/LeadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewsConsentRequest"
+      responses:
+        "200":
+          description: The aceite after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewsConsentState"
         "400":
           $ref: "#/components/responses/Invalid"
         "401":
@@ -9152,6 +10005,26 @@ components:
         type: string
         minLength: 1
         maxLength: 100
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      description: A modelo de mensagem of the store (ADR 0043).
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    CampaignId:
+      name: campaignId
+      in: path
+      required: true
+      description: A Campanha de WhatsApp of the store (ADR 0043).
+      schema:
+        $ref: "#/components/schemas/Uuid"
+    CampaignStatusFilter:
+      name: status
+      in: query
+      description: Only campaigns in this status. Omit for every campaign.
+      schema:
+        $ref: "#/components/schemas/CampaignStatus"
     LeadAdFilter:
       name: adId
       in: query
@@ -9715,6 +10588,51 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    TemplateRefused:
+      description: |
+        `provider_refused`: Meta refused to create the template ("A Meta
+        recusou o modelo. Confira o texto e tente de novo."); nothing is
+        kept, and Meta's own text never reaches the answer (its review's
+        reason, later, does: `MessageTemplate.rejectionReason`).
+        `idempotency_key_reused`: the key came with another body.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    CampaignConflict:
+      description: |
+        The campaign's, the template's or the store's state refuses the
+        call (ADR 0043, phase 5):
+
+        - `version_conflict`: someone saved first ("Esta campanha mudou.
+          Recarregue e tente de novo.").
+        - `invalid_transition`: the campaign's status does not allow it
+          ("Esta campanha já foi enviada.", "Só um rascunho pode ser
+          excluído.", "Só uma campanha em envio pode ser cancelada.").
+        - `whatsapp_not_connected`: no WhatsApp account ("Conecte o
+          WhatsApp em Configurações › Anúncios."), or Meta refused its
+          token, which also turns it `needs_reconnect` ("A Meta pediu para
+          conectar o WhatsApp de novo.").
+        - `whatsapp_not_ready`: the account cannot send yet; `title` says
+          why ("Falta cadastrar a forma de pagamento na conta do WhatsApp
+          na Meta.", "A Meta recusou o nome exibido do número. Corrija no
+          WhatsApp Manager da Meta.").
+        - `template_not_approved`: the template is not approved now ("Este
+          modelo ainda não foi aprovado pela Meta.", "Este modelo foi
+          pausado pela Meta.", "Este modelo foi desativado pela Meta.",
+          "Este modelo é de outra conta do WhatsApp.").
+        - `template_in_use`: a draft or sending campaign uses the template;
+          `references` names them.
+        - `campaign_sending`: another campaign of the store is sending.
+        - `audience_changed`: the count is no longer the one shown;
+          `audiencePreview` holds the new one.
+        - `store_not_published`: a template with a button while the store
+          page is off the air.
+        - `conflict`: the same `Idempotency-Key` is still being handled.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     ShippingUnavailable:
       description: "`provider_unavailable`: Melhor Envio did not answer. `title` is \"Não foi possível falar com o Melhor Envio agora. Tente de novo em instantes.\" Wait `Retry-After` seconds."
       headers:
@@ -9849,6 +10767,12 @@ components:
             - shipment_state
             - budget_change_limit
             - lead_anonymized
+            - whatsapp_not_connected
+            - whatsapp_not_ready
+            - template_not_approved
+            - template_in_use
+            - campaign_sending
+            - audience_changed
         detail:
           type: string
         instance:
@@ -9868,7 +10792,8 @@ components:
             With `provider_refused` or `provider_unavailable` on `createAd`,
             the draft kept, with its name (ADR 0043). With `phone_taken` on
             `createLead`, the Interessado who already has the number, with
-            its name.
+            its name. With `template_in_use`, the campaigns that use the
+            template, with their names.
           items:
             $ref: "#/components/schemas/Reference"
         guard:
@@ -9896,6 +10821,9 @@ components:
           type: string
           format: date-time
           description: With `budget_change_limit`, when Meta allows the next budget change (ADR 0043).
+        audiencePreview:
+          $ref: "#/components/schemas/AudiencePreview"
+          description: With `audience_changed`, the campaign's count and cost as they are now (ADR 0043).
     FieldIssue:
       type: object
       additionalProperties: false
@@ -11783,7 +12711,12 @@ components:
         `lead` is an Interessado (ADR 0043, phase 3), under the area
         `anuncios`: an entry never names the person, whose name, WhatsApp
         and e-mail never reach the log, so the screen shows the kind's word.
-      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, purchase_line, stock_item, production_job, production_stages, storefront, ad, lead]
+        `message_template` is a modelo de mensagem, `campaign` a Campanha de
+        WhatsApp and `news_consent` an aceite de novidades (ADR 0043, phase
+        5), all under `anuncios`; an aceite never names its number, so the
+        screen shows the kind's word. The WhatsApp account's changes are
+        `settings`.
+      enum: [membership, invitation, settings, category, attribute, item, kit, supplier, customer, order, supplier_order, purchase_line, stock_item, production_job, production_stages, storefront, ad, lead, message_template, campaign, news_consent]
     AuditSubject:
       type: object
       additionalProperties: false
@@ -14772,6 +15705,18 @@ components:
             or `needs_reconnect`, whose events wait for the new login);
             absent otherwise. It says nothing more: never the dataset, the
             ad account or anything of the connection (rule 7).
+        asksWhatsappNews:
+          type: boolean
+          enum: [true]
+          description: |
+            Finalizar shows the unchecked box "Quero receber novidades da
+            loja pelo WhatsApp" (ADR 0043, phase 5). Present, and true, only
+            on a published page while WhatsApp campaigns are served
+            (`META_ENABLED` and `META_WHATSAPP_CONFIG_ID`) and the store's
+            WhatsApp account is `connected` or `needs_reconnect`; absent
+            otherwise, so a store that cannot send campaigns never asks. It
+            is the only thing of campaigns the store page ever receives
+            (rule 7).
     StoreChoice:
       type: object
       additionalProperties: false
@@ -15167,6 +16112,13 @@ components:
           description: Never shown to people and never filled by them. Present and not empty is `400 invalid`; absent or empty is fine.
         measurement:
           $ref: "#/components/schemas/StoreMeasurementInput"
+        whatsappNews:
+          type: boolean
+          description: |
+            "Quero receber novidades da loja pelo WhatsApp", unchecked by
+            default (ADR 0043, phase 5). `true` opens the aceite for
+            `contact.phone` (see `placeStoreOrder`); `false` or absent
+            changes nothing. Send it only while `StorePage.asksWhatsappNews`.
     StoreMeasurementInput:
       type: object
       additionalProperties: false
@@ -18045,7 +18997,9 @@ components:
       description: |
         Meta's webhook body, as far as Encomendo reads it. A `leadgen`
         change names the contact by ids only; its data is read from Meta
-        by the worker. Unknown fields are kept out of the stored event.
+        by the worker. A WhatsApp `messages` change carries statuses and
+        incoming messages; only a stop keeps a number (phase 5). Unknown
+        fields are kept out of the stored event.
       properties:
         object:
           type: string
@@ -18061,7 +19015,7 @@ components:
               id:
                 type: string
                 maxLength: 100
-                description: The Page's id for `object` `page`.
+                description: The Page's id for `object` `page`; the WhatsApp Business account's id for `whatsapp_business_account`.
               time:
                 type: integer
               changes:
@@ -18094,6 +19048,88 @@ components:
                           maxLength: 100
                         created_time:
                           type: integer
+                        metadata:
+                          type: object
+                          description: WhatsApp `messages` only.
+                          properties:
+                            phone_number_id:
+                              type: string
+                              maxLength: 100
+                          additionalProperties: true
+                        statuses:
+                          type: array
+                          maxItems: 1000
+                          description: WhatsApp `messages`. The worker matches `id` to a campaign's message; `recipient_id` is never stored.
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                                maxLength: 200
+                              status:
+                                type: string
+                                maxLength: 30
+                                example: delivered
+                              timestamp:
+                                type: string
+                                maxLength: 20
+                              errors:
+                                type: array
+                                items:
+                                  type: object
+                                  properties:
+                                    code:
+                                      type: integer
+                                  additionalProperties: true
+                            additionalProperties: true
+                        messages:
+                          type: array
+                          maxItems: 1000
+                          description: WhatsApp `messages`. Only a stop is stored, with `from` and `id`; the text never is.
+                          items:
+                            type: object
+                            properties:
+                              from:
+                                type: string
+                                maxLength: 30
+                              id:
+                                type: string
+                                maxLength: 200
+                              type:
+                                type: string
+                                maxLength: 30
+                              text:
+                                type: object
+                                properties:
+                                  body:
+                                    type: string
+                                additionalProperties: true
+                              button:
+                                type: object
+                                properties:
+                                  text:
+                                    type: string
+                                additionalProperties: true
+                            additionalProperties: true
+                        event:
+                          type: string
+                          maxLength: 50
+                          description: '`message_template_status_update` (`APPROVED`, `REJECTED`, `PAUSED`, `DISABLED`, …) and `phone_number_quality_update`.'
+                        message_template_id:
+                          oneOf:
+                            - type: string
+                              maxLength: 100
+                            - type: integer
+                        message_template_name:
+                          type: string
+                          maxLength: 512
+                        reason:
+                          type: string
+                          maxLength: 1000
+                        current_limit:
+                          type: string
+                          maxLength: 50
+                          description: '`phone_number_quality_update`: the messaging limit tier, such as `TIER_250`.'
                       additionalProperties: true
                   additionalProperties: true
             additionalProperties: true
@@ -18375,6 +19411,652 @@ components:
             Interessados in "Novo". One Hoje entry when above 0: "{n} novos
             interessados esperando contato." ("1 novo interessado esperando
             contato."), action "Ver", which opens Interessados on "Novo".
+    WhatsAppSignup:
+      type: object
+      additionalProperties: false
+      required: [appId, configId, apiVersion, state, sessionInfoVersion]
+      description: |
+        What `FB.login` needs to open Meta's Embedded Signup for the store's
+        WhatsApp (ADR 0043, phase 5). Nothing secret: the app secret and
+        the tokens never leave the server.
+      properties:
+        appId:
+          type: string
+          maxLength: 40
+          description: Encomendo's Meta app (`META_APP_ID`).
+        configId:
+          type: string
+          maxLength: 40
+          description: The Facebook Login for Business configuration for WhatsApp (`META_WHATSAPP_CONFIG_ID`).
+        apiVersion:
+          type: string
+          pattern: "^v[0-9]+\\.[0-9]+$"
+          example: v27.0
+          description: The pinned Graph version (`META_API_VERSION`), for `FB.init`.
+        state:
+          type: string
+          maxLength: 128
+          description: Single use, 10 minutes, bound to this store and user. Send it back to `completeWhatsAppSignup`.
+        featureType:
+          type: string
+          enum: [whatsapp_business_app_onboarding]
+          description: |
+            Meta's coexistence: the store keeps using the WhatsApp Business
+            app on the same number, and the replies to campaigns arrive
+            there. Present while `META_WHATSAPP_COEXISTENCE` is on (Brazil
+            is checked in phase 6); absent, the popup onboards the number
+            to the Cloud API only.
+        sessionInfoVersion:
+          type: string
+          maxLength: 5
+          example: "3"
+          description: Asks Meta to post the WhatsApp account and number ids to the admin when the popup finishes.
+    CompleteWhatsAppSignupRequest:
+      type: object
+      additionalProperties: false
+      required: [state, code, wabaId, phoneNumberId]
+      description: What Meta's popup answered. The server checks the ids with Meta before keeping anything.
+      properties:
+        state:
+          type: string
+          minLength: 1
+          maxLength: 128
+        code:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          description: The code from `FB.login`'s answer.
+        wabaId:
+          type: string
+          pattern: "^[0-9]{1,30}$"
+          description: '`waba_id` of the `WA_EMBEDDED_SIGNUP` message.'
+        phoneNumberId:
+          type: string
+          pattern: "^[0-9]{1,30}$"
+          description: '`phone_number_id` of the `WA_EMBEDDED_SIGNUP` message.'
+    WhatsAppAccount:
+      type: object
+      additionalProperties: false
+      required: [state, costPerMessage]
+      description: |
+        The store's WhatsApp account for campaigns (ADR 0043, phase 5), as
+        Configurações › Anúncios shows it. `none`: never connected or
+        disconnected. `connected`: ready, unless `billingReady` or
+        `nameStatus` say otherwise. `needs_reconnect`: Meta refused the
+        token; "Conectar o WhatsApp" again. Never carries a token. The
+        fields other than `state` and `costPerMessage` are absent with
+        `none`.
+      properties:
+        state:
+          type: string
+          enum: [none, connected, needs_reconnect]
+        phone:
+          type: string
+          pattern: "^55[1-9]{2}[0-9]{8,9}$"
+          description: The store's own number, digits only ("Número").
+        displayName:
+          type: string
+          maxLength: 200
+          description: '"Nome exibido": the name Meta shows the people who receive the messages.'
+        nameStatus:
+          type: string
+          enum: [approved, pending, rejected]
+          description: Meta's review of the display name. Messages go only once it is `approved`.
+        quality:
+          type: string
+          enum: [high, medium, low, unknown]
+          description: '"Qualidade" of the number at Meta: "Alta", "Média", "Baixa", "Sem avaliação ainda".'
+        messagingLimit:
+          type: [integer, "null"]
+          minimum: 1
+          description: |
+            "Limite de envio": how many people the store's business may
+            start a conversation with per 24 hours (250, then 2.000, 10.000,
+            100.000); `null` is no limit. Meta raises it when the store's
+            business is verified and its messages are well received.
+        billingReady:
+          type: boolean
+          description: The WhatsApp account has a payment method at Meta. Absent when Meta did not say.
+        coexistence:
+          type: boolean
+          description: The number is also in the store's WhatsApp Business app, where the replies to campaigns arrive.
+        costPerMessage:
+          $ref: "#/components/schemas/Money"
+          description: |
+            The estimate of what Meta charges per delivered marketing
+            message in Brazil (`WHATSAPP_MARKETING_RATE_CENTS`, from Meta's
+            rate card; "cerca de R$ 0,32"). Always an estimate: Meta's bill
+            is the real cost.
+        connectedAt:
+          type: string
+          format: date-time
+        checkedAt:
+          type: string
+          format: date-time
+          description: When the worker last read the account from Meta ("Atualizado às {hora}").
+    NewsConsentSource:
+      type: string
+      enum: [finalizar, staff, lead_form]
+      description: |
+        Where the aceite de novidades was given (ADR 0043): `finalizar`,
+        the box at the store page's Finalizar; `staff`, a member marked it
+        because the person asked; `lead_form`, the opt-in question of a
+        Meta form.
+    NewsConsentCloseSource:
+      type: string
+      enum: [reply_stop, staff, whatsapp_stop, erased]
+      description: |
+        How it ended: `reply_stop`, the person answered "Parar" to a
+        message; `staff`, a member stopped it because the person asked;
+        `whatsapp_stop`, Meta refused a message because the person turned
+        off the store's offers in WhatsApp itself; `erased`, the
+        Interessado's data were erased ("Apagar dados", or 12 months
+        without an order).
+    NewsConsent:
+      type: object
+      additionalProperties: false
+      required: [source, givenAt]
+      description: |
+        One aceite, from the "yes" to its end. Append-only: a closed aceite
+        never reopens, and a new "yes" is a new line, so the history of
+        when someone said yes and stop is never rewritten.
+      properties:
+        source:
+          $ref: "#/components/schemas/NewsConsentSource"
+        givenAt:
+          type: string
+          format: date-time
+        givenBy:
+          $ref: "#/components/schemas/Actor"
+          description: The member, for `staff`.
+        order:
+          $ref: "#/components/schemas/OrderRef"
+          description: The store page order whose Finalizar had the box checked, for `finalizar`.
+        leadId:
+          $ref: "#/components/schemas/Uuid"
+          description: The Interessado whose form said yes, for `lead_form`.
+        closedAt:
+          type: string
+          format: date-time
+          description: Absent while it is open.
+        closeSource:
+          $ref: "#/components/schemas/NewsConsentCloseSource"
+        closedBy:
+          $ref: "#/components/schemas/Actor"
+          description: The member, for `staff` and for "Apagar dados".
+    NewsConsentState:
+      type: object
+      additionalProperties: false
+      required: [subscribed, history]
+      description: '"Novidades pelo WhatsApp" of one WhatsApp number in the store. Staff data; never on the store page (rule 7).'
+      properties:
+        subscribed:
+          type: boolean
+          description: An aceite is open now, so campaigns may reach the number.
+        history:
+          type: array
+          maxItems: 50
+          description: The newest 50 aceites, newest first.
+          items:
+            $ref: "#/components/schemas/NewsConsent"
+    NewsConsentRequest:
+      type: object
+      additionalProperties: false
+      required: [subscribed]
+      properties:
+        subscribed:
+          type: boolean
+          description: '`true`: "Marcar que quer receber"; `false`: "Parar de enviar".'
+    MessageTemplateStatus:
+      type: string
+      enum: [pending, approved, rejected, paused, disabled]
+      description: |
+        Meta's review of a template (ADR 0043): `pending` "Em análise",
+        `approved` "Aprovado", `rejected` "Recusado" (final), `paused`
+        "Pausado" (Meta paused it for low quality; it may come back to
+        `approved`), `disabled` "Desativado" (final).
+    TemplateButtonInput:
+      type: object
+      additionalProperties: false
+      required: [label, target]
+      properties:
+        label:
+          type: string
+          maxLength: 100
+          description: '"Texto do botão", up to 25 letters ("Ver na loja" by default in the form).'
+        target:
+          $ref: "#/components/schemas/AdTargetInput"
+          description: Where the button leads on the store page.
+    TemplateButton:
+      type: object
+      additionalProperties: false
+      required: [label, target, url]
+      properties:
+        label:
+          type: string
+          maxLength: 25
+        target:
+          $ref: "#/components/schemas/AdTarget"
+        url:
+          type: string
+          format: uri
+          description: The fixed address Meta reviewed, on the store page.
+    MessageTemplate:
+      type: object
+      additionalProperties: false
+      required: [id, name, metaName, body, footer, preview, usesName, status, otherAccount, createdAt, updatedAt]
+      description: A modelo de mensagem (ADR 0043). Staff data.
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          maxLength: 60
+          description: '"Nome do modelo", the store''s own label.'
+        metaName:
+          type: string
+          pattern: "^[a-z0-9_]{1,512}$"
+          description: The name Encomendo gave it at Meta, shown in small type for the WhatsApp Manager.
+        body:
+          type: string
+          maxLength: 1024
+          description: The message, with `{{1}}` for the first name.
+        footer:
+          type: string
+          maxLength: 60
+          description: '"Para não receber mais, responda Parar.", the same on every template.'
+        preview:
+          type: string
+          maxLength: 1200
+          description: The body as "Maria" would read it ("Como a pessoa vê").
+        usesName:
+          type: boolean
+          description: The body holds `{{1}}`, so people whose first name is unknown are left out of a campaign.
+        button:
+          $ref: "#/components/schemas/TemplateButton"
+        status:
+          $ref: "#/components/schemas/MessageTemplateStatus"
+        rejectionReason:
+          type: string
+          maxLength: 1000
+          description: 'With `rejected` (and `paused` or `disabled` when Meta gives one), Meta''s reason as Meta wrote it ("Recusado pela Meta: {motivo}").'
+        otherAccount:
+          type: boolean
+          description: It was made in a WhatsApp account the store no longer has connected ("De outra conta do WhatsApp"); it cannot be sent.
+        createdBy:
+          $ref: "#/components/schemas/Actor"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the status last changed.
+    MessageTemplateList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Every template not deleted, newest first.
+          items:
+            $ref: "#/components/schemas/MessageTemplate"
+    NewMessageTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, body]
+      description: '"Novo modelo". The rules and texts are `createMessageTemplate`''s.'
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 4096
+        button:
+          $ref: "#/components/schemas/TemplateButtonInput"
+    CampaignStatus:
+      type: string
+      enum: [draft, sending, sent, cancelled]
+      description: '`draft` "Rascunho", `sending` "Enviando", `sent` "Enviada", `cancelled` "Cancelada".'
+    CampaignAudience:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      description: |
+        Who receives (ADR 0043). Whatever the kind, only people with an
+        open aceite de novidades for this store, one message per number:
+
+        - `all_consented`: "Todos que aceitaram receber novidades";
+        - `recent_customers`: "Clientes com pedido nos últimos {days}
+          dias", counting orders placed in that time, cancelled ones left
+          out; `days` 1 to 365, and only with this kind;
+        - `leads`: "Interessados" in `leadStatus`, erased ones left out;
+          `leadStatus` only with this kind.
+      properties:
+        kind:
+          type: string
+          enum: [all_consented, recent_customers, leads]
+        days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        leadStatus:
+          $ref: "#/components/schemas/LeadStatus"
+    AudiencePreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [audience]
+      properties:
+        audience:
+          $ref: "#/components/schemas/CampaignAudience"
+        templateId:
+          $ref: "#/components/schemas/Uuid"
+          description: The template picked, if any; with `{{1}}`, people whose first name is unknown are counted in `skippedNoName`.
+    AudiencePreview:
+      type: object
+      additionalProperties: false
+      required: [inAudience, skippedRecent, skippedNoName, recipients, costPerMessage, estimatedCost, messagingLimit, sendingDays]
+      description: |
+        The count and the cost of an audience now, computed by the server
+        (ADR 0043). `recipients` = `inAudience` − `skippedRecent` −
+        `skippedNoName`.
+      properties:
+        inAudience:
+          type: integer
+          minimum: 0
+          description: People of the audience with an open aceite.
+        skippedRecent:
+          type: integer
+          minimum: 0
+          description: '"{n} ficaram de fora porque receberam uma campanha nos últimos 7 dias." Received means Meta accepted a message of any campaign of the store in the last 7 days.'
+        skippedNoName:
+          type: integer
+          minimum: 0
+          description: '"{n} ficaram de fora porque não sabemos o primeiro nome." Only when the template uses `{{1}}`.'
+        recipients:
+          type: integer
+          minimum: 0
+          description: '"{n} pessoas vão receber."'
+        costPerMessage:
+          $ref: "#/components/schemas/Money"
+        estimatedCost:
+          $ref: "#/components/schemas/Money"
+          description: '"Custo estimado": `recipients` × `costPerMessage`. Meta charges only delivered messages, to the store''s WhatsApp account.'
+        messagingLimit:
+          type: [integer, "null"]
+          minimum: 1
+          description: The account's limit of people per 24 hours now; `null` is no limit, or no account connected.
+        sendingDays:
+          type: integer
+          minimum: 0
+          description: '"Com o limite atual da Meta ({limite} pessoas por dia), o envio leva {n} dias." 1 when the limit holds everyone; 0 with nobody.'
+    CampaignFailures:
+      type: object
+      additionalProperties: false
+      required: [notOnWhatsapp, stoppedOffers, metaLimit, other]
+      description: Why messages failed, by Meta's error codes (checked in phase 6).
+      properties:
+        notOnWhatsapp:
+          type: integer
+          minimum: 0
+          description: '"Não têm WhatsApp".'
+        stoppedOffers:
+          type: integer
+          minimum: 0
+          description: '"Pararam as ofertas da loja no WhatsApp"; each also closes the aceite (`whatsapp_stop`).'
+        metaLimit:
+          type: integer
+          minimum: 0
+          description: '"A Meta limitou as mensagens de marketing para esta pessoa".'
+        other:
+          type: integer
+          minimum: 0
+          description: '"Outro motivo", including a send whose answer was lost and is never retried.'
+    CampaignResults:
+      type: object
+      additionalProperties: false
+      required: [recipients, skippedRecent, skippedNoName, waiting, sent, delivered, read, failed, notSent, stops, costPerMessage, estimatedCost, failures]
+      description: |
+        A started campaign's counts, from Meta's status webhook (ADR 0043).
+        Counts only: never who. `sent` includes `delivered`, which
+        includes `read`.
+      properties:
+        recipients:
+          type: integer
+          minimum: 0
+          description: '"Pessoas", fixed when it started.'
+        skippedRecent:
+          type: integer
+          minimum: 0
+        skippedNoName:
+          type: integer
+          minimum: 0
+        waiting:
+          type: integer
+          minimum: 0
+          description: Not sent yet (the hours, Meta's daily limit, or a stop to fix).
+        sent:
+          type: integer
+          minimum: 0
+          description: '"Enviadas": Meta accepted the message.'
+        delivered:
+          type: integer
+          minimum: 0
+          description: '"Entregues".'
+        read:
+          type: integer
+          minimum: 0
+          description: '"Lidas", as far as the person''s read receipts tell.'
+        failed:
+          type: integer
+          minimum: 0
+          description: '"Falharam".'
+        notSent:
+          type: integer
+          minimum: 0
+          description: '"Não enviadas": cancelled before their turn, or the aceite closed meanwhile.'
+        stops:
+          type: integer
+          minimum: 0
+          description: '"Pediram para parar": recipients whose aceite a "Parar" closed within 7 days after this campaign reached them.'
+        costPerMessage:
+          $ref: "#/components/schemas/Money"
+          description: The estimate per delivered message, fixed when it started.
+        estimatedCost:
+          $ref: "#/components/schemas/Money"
+          description: '"Custo estimado": `delivered` × `costPerMessage`. The real cost is on Meta''s bill.'
+        failures:
+          $ref: "#/components/schemas/CampaignFailures"
+        updatedAt:
+          type: string
+          format: date-time
+          description: The last status received ("Atualizado às {hora}").
+    CampaignTemplateRef:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, preview]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          maxLength: 60
+        status:
+          $ref: "#/components/schemas/MessageTemplateStatus"
+        preview:
+          type: string
+          maxLength: 1200
+          description: As `MessageTemplate.preview`.
+    CampaignSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, template, audience, createdAt, version]
+      description: One row of "Campanhas de WhatsApp". Staff data; never on the store page (rule 7).
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          maxLength: 100
+        status:
+          $ref: "#/components/schemas/CampaignStatus"
+        template:
+          $ref: "#/components/schemas/CampaignTemplateRef"
+        audience:
+          $ref: "#/components/schemas/CampaignAudience"
+        results:
+          $ref: "#/components/schemas/CampaignResults"
+          description: Absent on a draft.
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          description: When it was sent to everyone or cancelled.
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+    CampaignPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CampaignSummary"
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+    Campaign:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, template, audience, createdBy, createdAt, version]
+      description: One Campanha de WhatsApp (ADR 0043). Staff data; never on the store page (rule 7).
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+        name:
+          type: string
+          maxLength: 100
+        status:
+          $ref: "#/components/schemas/CampaignStatus"
+        template:
+          $ref: "#/components/schemas/CampaignTemplateRef"
+        audience:
+          $ref: "#/components/schemas/CampaignAudience"
+        preview:
+          $ref: "#/components/schemas/AudiencePreview"
+          description: A draft's count and cost, now. Absent once started.
+        results:
+          $ref: "#/components/schemas/CampaignResults"
+          description: Absent on a draft.
+        issue:
+          type: string
+          enum: [whatsapp_reconnect, billing, template_paused]
+          description: |
+            A `sending` campaign stopped until it is fixed: "O envio parou: a
+            Meta pediu para conectar o WhatsApp de novo." / "O envio parou:
+            falta a forma de pagamento na Meta." / "O envio parou: o modelo
+            foi pausado pela Meta." It goes on by itself once fixed.
+        waitReason:
+          type: string
+          enum: [window, daily_limit]
+          description: |
+            With `nextSendAt`: why the campaign waits. `window`: outside 9h–20h
+            in the store's time zone ("As mensagens saem entre 9h e 20h.
+            Continua às 9h."). `daily_limit`: Meta's 24-hour limit for the
+            store's number ("Limite diário da Meta atingido. Continua às
+            {hora}.").
+        sentSoFar:
+          type: integer
+          minimum: 0
+          description: 'While `sending`, how many messages have been handed to Meta so far ("Enviando: {n} de {total}").'
+        nextSendAt:
+          type: string
+          format: date-time
+          description: |
+            A `sending` campaign waiting for its next window: 9h in the
+            store's time zone ("As mensagens saem entre 9h e 20h. Continua
+            às 9h.") or the end of Meta's 24-hour limit ("Limite diário da
+            Meta atingido. Continua {data} às {hora}.").
+        cancelReason:
+          type: string
+          enum: [staff, whatsapp_disconnected, template_disabled, stalled]
+          description: |
+            With `cancelled`: by `cancelledBy`, or by the system when the
+            WhatsApp was disconnected ("Cancelada: o WhatsApp foi
+            desconectado."), Meta disabled the template ("Cancelada: a
+            Meta desativou o modelo.") or `stalled`: "Cancelada
+            automaticamente: parada há mais de 30 dias." The worker cancels
+            a `sending` campaign whose last person sent (or whose start, when
+            nobody was sent) is more than 30 days old, whatever held it: an
+            `issue`, a suspended store or anything else. People not reached
+            become not sent and the end time starts their 30-day erasure.
+        createdBy:
+          $ref: "#/components/schemas/Actor"
+        startedBy:
+          $ref: "#/components/schemas/Actor"
+        cancelledBy:
+          $ref: "#/components/schemas/Actor"
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 1
+    CampaignRequest:
+      type: object
+      additionalProperties: false
+      required: [name, templateId, audience]
+      description: '"Nova campanha". The rules and texts are `createCampaign`''s.'
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        templateId:
+          $ref: "#/components/schemas/Uuid"
+        audience:
+          $ref: "#/components/schemas/CampaignAudience"
+    UpdateCampaignRequest:
+      type: object
+      additionalProperties: false
+      required: [name, templateId, audience, version]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        templateId:
+          $ref: "#/components/schemas/Uuid"
+        audience:
+          $ref: "#/components/schemas/CampaignAudience"
+        version:
+          type: integer
+          minimum: 1
+    SendCampaignRequest:
+      type: object
+      additionalProperties: false
+      required: [version, expectedRecipients]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        expectedRecipients:
+          type: integer
+          minimum: 1
+          description: The `recipients` the Dono or Admin saw in the confirmation, so the cost they agreed to is the cost sent.
     StorePrivacy:
       type: object
       additionalProperties: false

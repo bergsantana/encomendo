@@ -122,7 +122,9 @@ has "conta CSP: Google calls" "$conta_csp" "connect-src 'self' https://accounts.
 has "conta CSP: Google style" "$conta_csp" "style-src 'self' https://accounts.google.com/gsi/style;"
 has "conta CSP: still no framing" "$conta_csp" "frame-ancestors 'none'"
 lacks "API answers carry no page CSP" "$(head_of loja.test.local /api/v1/other)" "Content-Security-Policy"
-has "admin CSP is its own" "$(header "$(head_of admin.test.local /)" content-security-policy)" "frame-src 'self'; frame-ancestors 'none'"
+admin_csp="$(header "$(head_of admin.test.local /)" content-security-policy)"
+has "admin CSP is its own" "$admin_csp" "frame-src 'self' https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com; frame-ancestors 'none'"
+lacks "store CSP never frames Facebook" "$(header "$(head_of loja.test.local /)" content-security-policy)" "facebook.com"
 
 # 5. The access log: no token, no query string, no Referer.
 get loja.test.local '/p/SECRETTOK?x=SECRETQ' -H 'Referer: https://loja.test.local/p/SECRETREF' >/dev/null

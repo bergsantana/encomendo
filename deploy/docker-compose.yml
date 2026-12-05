@@ -70,12 +70,16 @@ x-melhorenvio-local: &melhorenvio-local
 # callback path); docker-compose.dev.yml restates it for the Vite admin. The
 # app id, secret and configuration are fakes (the fake checks every call's
 # appsecret_proof with the secret), and the development sealing key is
-# refused outside development.
+# refused outside development. Campanhas de WhatsApp (phase 5) are served
+# with META_ENABLED and META_WHATSAPP_CONFIG_ID, the fake's Embedded Signup
+# configuration here; set it empty to try ads without campaigns.
 x-meta-local: &meta-local
   META_ENABLED: ${META_ENABLED:-false}
   META_APP_ID: ${META_APP_ID:-1000000001}
   META_APP_SECRET: ${META_APP_SECRET:-fakemeta-app-secret}
   META_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-2000000001}
+  META_WHATSAPP_CONFIG_ID: ${META_WHATSAPP_CONFIG_ID-3000000001}
+  META_WHATSAPP_COEXISTENCE: ${META_WHATSAPP_COEXISTENCE:-true}
   META_GRAPH_BASE_URL: http://fakemeta:8085
   META_DIALOG_BASE_URL: http://localhost:${FAKEMETA_PORT:-8085}
   META_REDIRECT_URL: http://admin.localhost:${WEB_PORT:-8080}/api/v1/ads/meta/callback
@@ -290,10 +294,11 @@ services:
       FAKEMETA_APP_ID: ${META_APP_ID:-1000000001}
       FAKEMETA_APP_SECRET: ${META_APP_SECRET:-fakemeta-app-secret}
       FAKEMETA_LOGIN_CONFIG_ID: ${META_LOGIN_CONFIG_ID:-2000000001}
+      FAKEMETA_WHATSAPP_CONFIG_ID: ${META_WHATSAPP_CONFIG_ID-3000000001}
       # Where "Enviar formulário de teste" posts the signed leadgen webhook.
       FAKEMETA_WEBHOOK_URL: http://api:8080/api/v1/webhooks/meta
     ports:
-      - "${FAKEMETA_PORT:-8085}:8085" # Graph, the login dialog and the /dev page
+      - "${FAKEMETA_PORT:-8085}:8085" # Graph, the login dialog, the fake SDK and the /dev page
 
   mailpit:
     image: axllent/mailpit:v1.34

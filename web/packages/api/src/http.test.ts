@@ -220,6 +220,20 @@ describe('ApiError store fields', () => {
 
     await expect(client.get('/budget')).rejects.toMatchObject({ code: 'budget_change_limit', retryAt: '2026-12-04T17:40:00Z' })
   })
+
+  it('carries the new count and cost with `audience_changed`', async () => {
+    const audiencePreview = { inAudience: 12, skippedRecent: 1, skippedNoName: 0, recipients: 11, costPerMessage: { cents: 32, currency: 'BRL' }, estimatedCost: { cents: 352, currency: 'BRL' }, messagingLimit: 250, sendingDays: 1 }
+    server.use(
+      http.post(`${base}/send`, () =>
+        HttpResponse.json(
+          { status: 409, code: 'audience_changed', title: 'O número de pessoas mudou.', audiencePreview },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    )
+
+    await expect(client.post('/send', {})).rejects.toMatchObject({ code: 'audience_changed', audiencePreview })
+  })
 })
 
 describe('createHttpClient with a session', () => {
