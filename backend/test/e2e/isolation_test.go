@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -280,6 +281,30 @@ func needsBearer(op *openapi3.Operation) bool {
 	return bearer
 }
 
+// callPaced is call for a test that walks every admin route with one user:
+// past the per-user write budget (ADR 0034) the API answers 429 before it
+// reaches the check under test, so it waits out Retry-After and asks again,
+// within a two-minute deadline.
+func callPaced(t *testing.T, method, path string, body any, token string) answer {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		a := call(t, method, path, body, token)
+		if a.Status != 429 || time.Now().After(deadline) {
+			return a
+		}
+		wait, err := strconv.Atoi(a.Header.Get("Retry-After"))
+		if err != nil || wait < 1 {
+			wait = 1
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-time.After(time.Duration(wait) * time.Second):
+		}
+	}
+}
+
 // A store suspended by SQL is refused at once on its admin routes and on
 // switch, and listed as suspended at login (ADR 0022).
 func TestSuspendedStore(t *testing.T) {
@@ -298,7 +323,7 @@ func TestSuspendedStore(t *testing.T) {
 		if op.path == "/api/v1/admin/tenants" || op.unserved != "" {
 			continue
 		}
-		if a := call(t, op.method, op.url, op.body, s.access); a.Status != 403 || a.str("code") != "tenant_suspended" {
+		if a := callPaced(t, op.method, op.url, op.body, s.access); a.Status != 403 || a.str("code") != "tenant_suspended" {
 			t.Errorf("%s %s after the suspension = %d %v, want 403 tenant_suspended", op.method, op.url, a.Status, a.Body)
 		}
 	}
