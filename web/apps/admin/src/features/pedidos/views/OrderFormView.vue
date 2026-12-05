@@ -625,6 +625,12 @@ p {
     top: var(--enc-space-5);
   }
 }
+/* On a short window the review can be taller than the screen: it scrolls with the form, so its buttons are never out of reach. */
+@media (min-width: 1101px) and (max-height: 760px) {
+  .form__review {
+    position: static;
+  }
+}
 
 /* Between a phone and the two-column layout the buttons sit in a row, not as wide as the screen. */
 @media (min-width: 641px) and (max-width: 1100px) {
