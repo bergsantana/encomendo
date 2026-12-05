@@ -305,10 +305,13 @@ export {
   refundOrderCharge,
   sendChargeLink,
   setPaymentAnticipation,
+  setPaymentAnticipationPayer,
   setPaymentInstallmentCost,
   unlinkPaymentAccount,
 } from './payments'
 export type {
+  AnticipationEstimate,
+  AnticipationPayer,
   ChargeAttempt,
   ChargeEvent,
   ChargeState,

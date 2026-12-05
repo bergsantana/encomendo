@@ -7,10 +7,8 @@ import type {
   HeaderBrand,
   HeroCta,
   PaletteColour,
-  PixKind,
   PortalInfoRequest,
   PortalLookRequest,
-  PortalPixRequest,
   PortalSectionsRequest,
   SectionTarget,
   SocialNetwork,
@@ -59,7 +57,7 @@ import {
 export type SuggestedWorkflow = NonNullable<TemplateApplied['suggestedWorkflow']>
 
 /** PortalTab is a group of the builder. */
-export type PortalTab = 'modelo' | 'identidade' | 'cabecalho' | 'banner' | 'faixa' | 'catalogo' | 'rodape' | 'informacoes' | 'pagamento'
+export type PortalTab = 'modelo' | 'identidade' | 'cabecalho' | 'banner' | 'faixa' | 'catalogo' | 'rodape' | 'informacoes'
 
 /** EditGroup is a group the owner can open by clicking its part of the preview (`data-edit-group` on the store page). */
 export type EditGroup = 'cabecalho' | 'banner' | 'faixa' | 'catalogo' | 'rodape'
@@ -88,7 +86,6 @@ export const portalTabs: readonly { id: PortalTab; label: string }[] = [
   { id: 'catalogo', label: 'Catálogo' },
   { id: 'rodape', label: 'Rodapé' },
   { id: 'informacoes', label: 'Informações' },
-  { id: 'pagamento', label: 'Pagamento' },
 ]
 
 /** conflictMessage is what a save over someone else's change says; "Recarregar" goes with it. */
@@ -97,15 +94,6 @@ export const nothingPublishedMessage = 'Marque ao menos um item ou kit No portal
 export const sectionsNeedOneMessage = 'Deixe Kits prontos ou Monte o seu ligado.'
 export const fixTheFields = 'Confira os campos destacados.'
 export const savedMessage = 'Página da loja salva.'
-
-/** pixKinds are the key types of "Tipo", in the design document's order. */
-export const pixKinds: readonly { id: PixKind; label: string }[] = [
-  { id: 'cpf', label: 'CPF' },
-  { id: 'cnpj', label: 'CNPJ' },
-  { id: 'email', label: 'E-mail' },
-  { id: 'phone', label: 'Telefone' },
-  { id: 'random', label: 'Chave aleatória' },
-]
 
 /** maxExtra is how many "Mais informações" a store may have. */
 export const maxExtra = 5
@@ -120,13 +108,6 @@ export interface InfoDraft {
   hours: string
   pickupAddress: string
   extra: { title: string; text: string }[]
-}
-
-/** PixDraft is the "Pagamento" tab as typed. */
-export interface PixDraft {
-  kind: PixKind
-  key: string
-  receiver: string
 }
 
 /** SectionsDraft is the "Catálogo" switches as chosen; an empty `filterAttributeId` is "Nenhum". */
@@ -230,7 +211,6 @@ export interface Draft {
   catalogDisplay: CatalogDisplay
   footer: FooterDraft
   info: InfoDraft
-  pix: PixDraft
 }
 
 export function infoDraft(page: Storefront): InfoDraft {
@@ -240,10 +220,6 @@ export function infoDraft(page: Storefront): InfoDraft {
     pickupAddress: page.info.pickupAddress ?? '',
     extra: page.info.extra.map((field) => ({ ...field })),
   }
-}
-
-export function pixDraft(page: Storefront): PixDraft {
-  return { kind: page.pix?.kind ?? 'random', key: page.pix?.key ?? '', receiver: page.pix?.receiver ?? '' }
 }
 
 export function sectionsDraft(page: Storefront): SectionsDraft {
@@ -373,7 +349,6 @@ export function draftFrom(page: Storefront): Draft {
     catalogDisplay: catalogDisplayDraft(page),
     footer: footerDraft(page),
     info: infoDraft(page),
-    pix: pixDraft(page),
   }
 }
 
@@ -393,13 +368,6 @@ export function infoRequest(draft: InfoDraft, version: number): PortalInfoReques
     },
     version,
   }
-}
-
-/** pixRequest is the "Pagamento" body: an empty key removes the PIX key. */
-export function pixRequest(draft: PixDraft, version: number): PortalPixRequest {
-  const key = draft.key.trim()
-  if (key === '') return { pix: null, version }
-  return { pix: { kind: draft.kind, key, receiver: orNothing(draft.receiver) }, version }
 }
 
 /**
@@ -660,11 +628,6 @@ export function checkSections(draft: SectionsDraft): Issues {
   return draft.kits || draft.build ? {} : { sections: sectionsNeedOneMessage }
 }
 
-/** checkPix finds the receiver's length; the key is the server's to judge (check digits). */
-export function checkPix(draft: PixDraft): Issues {
-  return tooLong(draft.receiver, 60) ? { 'pix.receiver': 'Use um nome de até 60 caracteres.' } : {}
-}
-
 /** checkLook runs every check of the groups one "Salvar" of the look writes. */
 export function checkLook(draft: Draft): Issues {
   return { ...checkHero(draft.hero), ...checkTheme(draft.theme), ...checkHeader(draft.header), ...checkStrip(draft.strip), ...checkFooter(draft.footer) }
@@ -692,8 +655,6 @@ export function groupOfField(field: string): PortalTab | null {
       return 'rodape'
     case 'info':
       return 'informacoes'
-    case 'pix':
-      return 'pagamento'
     default:
       return null
   }
@@ -738,7 +699,6 @@ export function dirtyGroups(draft: Draft, saved: Storefront): PortalTab[] {
   if (!sameValue(sections, sectionsRequest(sectionsDraft(saved), 1)) || sections.catalogDisplay !== undefined) groups.push('catalogo')
   if (look.footer !== undefined) groups.push('rodape')
   if (!sameValue(infoRequest(draft.info, 1), infoRequest(infoDraft(saved), 1))) groups.push('informacoes')
-  if (!sameValue(pixRequest(draft.pix, 1), pixRequest(pixDraft(saved), 1))) groups.push('pagamento')
   return groups
 }
 

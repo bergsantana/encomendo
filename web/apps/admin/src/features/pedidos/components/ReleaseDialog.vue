@@ -34,7 +34,7 @@ const emit = defineEmits<{
         {{ error }}
       </p>
       <p v-if="checkout">
-        Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois, direto com a loja.
+        Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois pelo link do pedido, por Pix ou cartão.
       </p>
       <p v-else>
         Liberar o pedido sem o sinal? As compras e a produção podem começar antes do pagamento.

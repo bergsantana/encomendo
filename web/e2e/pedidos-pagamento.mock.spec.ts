@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { mockPedidosPagamento, orderUrl } from './pedidos-pagamento-mock'
 
-// "Pagar ao fazer o pedido" in the admin (ADR 0046) at desktop size, against
+// The store page order in the admin (ADR 0046, ADR 0048) at desktop size, against
 // `vite preview` with the API mocked (e2e/pedidos-pagamento-mock.ts, written
 // from docs/api/openapi.yaml), so this spec runs in CI with no stack. The phone
 // sizes are in phone-pedidos-pagamento.mock.spec.ts.
@@ -11,53 +11,32 @@ const defaultsForm = (page: Page) => page.locator('form', { hasText: 'Prazos e s
 
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
-test.describe('Pagar ao fazer o pedido in the admin with the API mocked', () => {
+test.describe('The store page order in the admin with the API mocked', () => {
   test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
 
-  test('Configurações: turning "Pedir sinal" off turns the option on, and the save sends both', async ({ page }) => {
-    const mock = await mockPedidosPagamento(page, { available: true, stored: false })
+  test('Configurações: no "Pagar ao fazer o pedido" switch and no suggestion, one static line under "Pedir sinal"', async ({ page }) => {
+    await mockPedidosPagamento(page, { asksDeposit: false })
     await page.goto('/configuracoes')
 
-    const option = page.getByRole('switch', { name: 'Pagar ao fazer o pedido' })
-    await expect(option).not.toBeChecked()
-    await expect(page.getByText('O cliente paga o sinal pelo Asaas ao fazer o pedido na página da loja.')).toBeVisible()
+    await expect(page.getByRole('switch', { name: 'Pagar ao fazer o pedido' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Sugestão: pagar ao fazer o pedido' })).toHaveCount(0)
+    await expect(page.getByText('Sua loja não pede sinal.')).toHaveCount(0)
+    await expect(page.getByText('Na página da loja, o cliente paga ao fazer o pedido, pelo Asaas. Sem o pagamento em 24 horas, o pedido é cancelado sozinho. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção.')).toBeVisible()
+  })
+
+  test('Configurações: turning "Pedir sinal" off asks with the one text, and the save sends no paysAtCheckout', async ({ page }) => {
+    const mock = await mockPedidosPagamento(page)
+    await page.goto('/configuracoes')
 
     await page.getByRole('switch', { name: 'Pedir sinal' }).click()
     const dialog = page.getByRole('dialog', { name: 'Desligar o sinal?' })
-    await expect(dialog).toContainText('Pedidos novos da página da loja só entram na fila depois que o cliente paga o pedido todo.')
+    await expect(dialog).toContainText('Na página da loja, o cliente passa a pagar o pedido todo ao fazer o pedido. Pedidos feitos pela equipe são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal.')
     await dialog.getByRole('button', { name: 'Desligar' }).click()
-
-    await expect(option).toBeChecked()
-    await expect(page.getByText('O cliente paga o pedido todo pelo Asaas, com o frete, ao fazer o pedido na página da loja.')).toBeVisible()
     await defaultsForm(page).getByRole('button', { name: 'Salvar' }).click()
 
     await expect(page.getByText('Configurações salvas.')).toBeVisible()
-    expect(mock.saves[0]).toMatchObject({ asksDeposit: false, paysAtCheckout: true })
-  })
-
-  test('Configurações: without an approved account the option is disabled, says why and is never sent', async ({ page }) => {
-    const mock = await mockPedidosPagamento(page, { available: false })
-    await page.goto('/configuracoes')
-
-    const option = page.getByRole('switch', { name: 'Pagar ao fazer o pedido' })
-    await expect(option).toBeDisabled()
-    await expect(page.getByText('Disponível com a conta do Asaas aprovada.')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Ir para Pagamento' })).toBeVisible()
-    await defaultsForm(page).getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByText('Configurações salvas.')).toBeVisible()
+    expect(mock.saves[0]).toMatchObject({ asksDeposit: false })
     expect(mock.saves[0]).not.toHaveProperty('paysAtCheckout')
-  })
-
-  test('Configurações: the suggestion, and "Agora não" ends it', async ({ page }) => {
-    const mock = await mockPedidosPagamento(page, { available: true, stored: false, suggested: true, asksDeposit: false })
-    await page.goto('/configuracoes')
-
-    const suggestion = page.getByRole('group', { name: 'Sugestão: pagar ao fazer o pedido' }).first()
-    await expect(suggestion).toContainText('Sua loja não pede sinal. Quer que o cliente pague ao fazer o pedido?')
-    await suggestion.getByRole('button', { name: 'Agora não' }).click()
-
-    await expect(page.getByRole('group', { name: 'Sugestão: pagar ao fazer o pedido' })).toHaveCount(0)
-    expect(mock.saves[0]).toMatchObject({ paysAtCheckout: false })
   })
 
   test('Pedidos: unpaid orders are out of the list, and the chip "Aguardando pagamento" brings them', async ({ page }) => {
@@ -88,7 +67,7 @@ test.describe('Pagar ao fazer o pedido in the admin with the API mocked', () => 
 
     await banner.getByRole('button', { name: 'Liberar sem o pagamento' }).click()
     const dialog = page.getByRole('dialog', { name: 'Liberar sem o pagamento?' })
-    await expect(dialog).toContainText('O pedido entra na fila agora, e o cliente paga depois, direto com a loja.')
+    await expect(dialog).toContainText('O pedido entra na fila agora, e o cliente paga depois pelo link do pedido, por Pix ou cartão.')
     await dialog.getByRole('button', { name: 'Liberar' }).click()
 
     await expect(page.getByRole('region', { name: 'Aguardando pagamento' })).toHaveCount(0)
@@ -105,5 +84,62 @@ test.describe('Pagar ao fazer o pedido in the admin with the API mocked', () => 
     await page.getByRole('button', { name: 'Mais ações' }).click()
     await expect(page.getByRole('button', { name: 'Cancelar pedido' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Enviar link de acompanhamento' })).toBeVisible()
+  })
+})
+
+test.describe('Pagamentos of a store page order with the API mocked (ADR 0048)', () => {
+  test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
+
+  const pagamentos = (page: Page) => page.getByRole('region', { name: 'Pagamentos' })
+
+  test('there is no "Registrar pagamento": the sentence says it is paid only by Asaas, and "Cobrar pelo Asaas" stays', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true })
+    await page.goto(orderUrl)
+
+    await expect(pagamentos(page).getByText('Pedido da página da loja: pago só pelo Asaas. Para o saldo, use Cobrar pelo Asaas.')).toBeVisible()
+    await expect(pagamentos(page).getByRole('button', { name: 'Registrar pagamento' })).toHaveCount(0)
+    await expect(pagamentos(page).getByRole('button', { name: 'Cobrar pelo Asaas' })).toBeEnabled()
+  })
+
+  test('without an approved account it says charging is not possible, and the Dono is sent to Pagamento', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, account: 'under_review' })
+    await page.goto(orderUrl)
+
+    await expect(pagamentos(page)).toContainText('Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada.')
+    await expect(pagamentos(page).getByRole('link', { name: 'Ir para Pagamento' })).toHaveAttribute('href', '/configuracoes#pagamento')
+    await expect(pagamentos(page).getByRole('button', { name: 'Cobrar pelo Asaas' })).toHaveCount(0)
+  })
+
+  test('the Admin reads the same sentence with no link, since Pagamento is the Dono\'s', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, account: 'under_review', role: 'admin' })
+    await page.goto(orderUrl)
+
+    await expect(pagamentos(page)).toContainText('Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada.')
+    await expect(pagamentos(page).getByRole('link', { name: 'Ir para Pagamento' })).toHaveCount(0)
+  })
+
+  test('a saldo under the online minimum turns "Cobrar pelo Asaas" off and says how to close the order', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, balanceCents: 300 })
+    await page.goto(orderUrl)
+
+    await expect(pagamentos(page).getByRole('button', { name: 'Cobrar pelo Asaas' })).toBeDisabled()
+    await expect(pagamentos(page)).toContainText(/O saldo de R\$\s3,00 fica abaixo do mínimo para pagamento online \(R\$\s5,00\)\./)
+    await expect(pagamentos(page)).toContainText('Para fechar o pedido, dê esse valor como desconto em Alterar pedido.')
+  })
+
+  test('a card payment shows its anticipation to the Dono only, with "(estimado)" and no word on who paid it', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, cardPayment: true })
+    await page.goto(orderUrl)
+
+    await expect(pagamentos(page).getByRole('table', { name: 'Pagamentos do pedido' })).toContainText(/Antecipação: cerca de R\$\s49,80 \(estimado\)/)
+    await expect(pagamentos(page)).not.toContainText('paga pelo cliente')
+  })
+
+  test('the Admin sees the card payment with no anticipation line', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, cardPayment: true, role: 'admin' })
+    await page.goto(orderUrl)
+
+    await expect(pagamentos(page).getByRole('table', { name: 'Pagamentos do pedido' })).toBeVisible()
+    await expect(pagamentos(page)).not.toContainText('Antecipação')
   })
 })

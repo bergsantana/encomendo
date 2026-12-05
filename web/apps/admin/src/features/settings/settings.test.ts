@@ -455,7 +455,7 @@ describe('Pedir sinal', () => {
     const labels = wrapper.findAll('fieldset')[0]?.findAll('label').map((label) => label.text()) ?? []
     expect(labels.slice(0, 2)).toEqual(['Pedir sinal', 'Sinal (%)'])
     expect((field(wrapper, 'Pedir sinal').element as HTMLInputElement).checked).toBe(true)
-    expect(wrapper.text()).toContain('Desligado: nenhum pedido novo pede sinal, e o pedido é confirmado assim que é feito.')
+    expect(wrapper.text()).toContain('Desligado: nenhum pedido novo pede sinal. Na página da loja, o cliente paga o pedido todo ao fazer o pedido; o pedido feito pela equipe é confirmado assim que é feito.')
   })
 
   it('asks "Desligar o sinal?" before turning it off, and "Voltar" leaves it on', async () => {
@@ -465,7 +465,7 @@ describe('Pedir sinal', () => {
 
     const dialog = wrapper.get('[role=dialog]')
     expect(dialog.get('h2').text()).toBe('Desligar o sinal?')
-    expect(dialog.text()).toContain('Pedidos novos são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal.')
+    expect(dialog.text()).toContain('Na página da loja, o cliente passa a pagar o pedido todo ao fazer o pedido. Pedidos feitos pela equipe são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal.')
     await button(dialog, 'Voltar').trigger('click')
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect((field(wrapper, 'Pedir sinal').element as HTMLInputElement).checked).toBe(true)

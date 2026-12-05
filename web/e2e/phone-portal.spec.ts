@@ -48,15 +48,15 @@ test.describe('Página da loja at phone size, against the real stack', () => {
     await expect(page.getByText(`${owner.slug}.localhost`)).toBeVisible()
     await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
     await expectNoSideScroll(page)
-    await expectThumbSized(48, page.getByRole('button', { name: 'Publicar', exact: true }), page.getByRole('button', { name: 'Ver prévia' }), page.getByRole('tab', { name: 'Modelo' }), page.getByRole('tab', { name: 'Pagamento' }))
+    await expectThumbSized(48, page.getByRole('button', { name: 'Publicar', exact: true }), page.getByRole('button', { name: 'Ver prévia' }), page.getByRole('tab', { name: 'Modelo' }), page.getByRole('tab', { name: 'Informações' }))
 
     await fillPortalTabs(page, description)
-    for (const tab of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento']) {
+    for (const tab of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações']) {
       await page.getByRole('tab', { name: tab }).click()
       await expectNoSideScroll(page)
     }
-    await page.getByRole('tab', { name: 'Pagamento' }).click()
-    await expectThumbSized(48, page.getByLabel('Tipo'), page.getByLabel('Chave', { exact: true }), page.getByLabel('Nome de quem recebe'), page.getByRole('button', { name: 'Salvar' }))
+    await page.getByRole('tab', { name: 'Informações' }).click()
+    await expectThumbSized(48, page.getByLabel('Descrição curta'), page.getByRole('button', { name: 'Salvar' }))
 
     // The preview is a full-screen sheet with the "Kits prontos" choice (the Padrão home lists the kits only after it is chosen) and the typed description.
     await page.getByRole('button', { name: 'Ver prévia' }).click()

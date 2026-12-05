@@ -17,7 +17,7 @@ import { api } from '../../api'
 import { type FieldCheck, useForm } from '../../composables/useForm'
 import { errorMessage, issuesByField } from '../../errorMessage'
 import { useStoreFeaturesStore } from '../../stores/storeFeatures'
-import { type DefaultsDraft, defaultsChecks, draftFromSettings, toUpdateRequest } from './defaultsForm'
+import { type DefaultsDraft, defaultsChecks, toUpdateRequest } from './defaultsForm'
 import {
   checkStages,
   hasIssues,
@@ -193,35 +193,6 @@ export const useSettingsStore = defineStore('settings', () => {
     return true
   }
 
-  /** payingChoice is true while the suggestion's "Ligar" or "Agora não" is being saved. */
-  const payingChoice = ref(false)
-  /** payingError is why a refused choice of "Pagar ao fazer o pedido" says; the suggestion shows it. */
-  const payingError = ref<string | null>(null)
-
-  /**
-   * choosePaysAtCheckout saves the answer to the suggestion at once ("Ligar"
-   * or "Agora não"): the settings as read, with only that switch changed.
-   * "Agora não" stores off, which ends the suggestion for good (ADR 0046).
-   */
-  async function choosePaysAtCheckout(on: boolean): Promise<boolean> {
-    const current = settings.value
-    if (current === null || payingChoice.value) return false
-    payingError.value = null
-    payingChoice.value = true
-    try {
-      const body = toUpdateRequest({ ...draftFromSettings(current), paysAtCheckout: on }, current)
-      settings.value = await updateSettings(api, { ...body, paysAtCheckout: on })
-      return true
-    } catch (failure) {
-      if (!(failure instanceof ApiError)) throw failure
-      defaultsConflict.value = failure.code === 'version_conflict'
-      payingError.value = errorMessage(failure, { version_conflict: conflictMessage, account_not_approved: notApprovedMessage, invalid: fixTheFields })
-      return false
-    } finally {
-      payingChoice.value = false
-    }
-  }
-
   return {
     settings,
     workflows,
@@ -245,8 +216,5 @@ export const useSettingsStore = defineStore('settings', () => {
     reload,
     chooseWorkflow,
     saveDefaults,
-    payingChoice,
-    payingError,
-    choosePaysAtCheckout,
   }
 })

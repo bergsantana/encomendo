@@ -5,9 +5,10 @@ import type { Page, Route } from '@playwright/test'
 // phone-pagamento.mock.spec.ts). The answers are written from
 // docs/api/openapi.yaml, tag `payments`: the account is kept in memory, so an
 // unlink shows on the next read, and every call is recorded for the spec to look
-// at. "Desvincular conta do Asaas" (ADR 0047) answers 204 or, when the spec
-// asks for it, the 409 `account_in_use` with what is open. The real server is
-// covered by the payments flow (m10-*.ts).
+// at. "Antecipação automática do cartão" (switch, cost note and "Taxa de
+// antecipação", ADR 0048) answers like the server; "Desvincular conta do Asaas"
+// (ADR 0047) answers 204 or, when the spec asks for it, the 409 `account_in_use`
+// with what is open. The real server is covered by the payments flow (m10-*.ts).
 
 const id = (n: number) => `0190f3c4-5e1a-7b2c-8d3e-${String(n).padStart(12, '0')}`
 const store = { id: id(0), name: 'Alta RPM', slug: 'altarpm' }
@@ -23,8 +24,25 @@ export interface OpenItem {
   count: number
 }
 
+/** Estimate is the cost note of the anticipation (`anticipationEstimate`), as a spec may change it. */
+export interface Estimate {
+  source: 'asaas' | 'table'
+  suspect: boolean
+  suspectBasisPoints?: number
+}
+
 /** Mock is what a spec can look at, and change, after the screen called the API. */
 export interface Mock {
+  /** anticipation is "Antecipação automática do cartão"; a PUT changes it. */
+  anticipation: boolean
+  /** payer is "Taxa de antecipação"; a PUT changes it. */
+  payer: 'store' | 'client'
+  /** payerCalls are the Idempotency-Key and body of every PUT of "Taxa de antecipação". */
+  payerCalls: { key: string | null; body: Record<string, unknown> }[]
+  /** estimate is the cost note the account carries. */
+  estimate: Estimate
+  /** feeBasisPoints is the store's Taxa do Encomendo. */
+  feeBasisPoints: number
   /** unlinks counts the DELETE calls. */
   unlinks: number
   /** refusal, when set, is what the next unlink answers as `account_in_use`; the account stays. */
@@ -33,18 +51,31 @@ export interface Mock {
   exists: boolean
 }
 
-const accountView = (exists: boolean, state: string) => ({
-  exists,
-  ...(exists ? { id: id(0x7001), state } : {}),
-  approved: exists && state === 'approved',
-  anticipation: false,
-  anticipationAvailable: false,
+/** estimateView is the cost note: the rates and the two examples of R$ 1.000,00, as the server prices them from its table (2,00% and 2,49% ao mês). */
+const estimateView = (estimate: Estimate) => ({
+  cardOneMonthlyBasisPoints: estimate.source === 'table' ? 200 : 189,
+  cardInstallmentMonthlyBasisPoints: estimate.source === 'table' ? 249 : 199,
+  source: estimate.source,
+  suspect: estimate.suspect,
+  ...(estimate.suspectBasisPoints === undefined ? {} : { suspectBasisPoints: estimate.suspectBasisPoints }),
+  examples: [
+    { installments: 1, amount: brl(100000), cost: brl(estimate.source === 'table' ? 2000 : 1890) },
+    { installments: 3, amount: brl(100000), cost: brl(estimate.source === 'table' ? 4980 : 3980) },
+  ],
+})
+
+const accountView = (mock: Mock, state: string) => ({
+  exists: mock.exists,
+  ...(mock.exists ? { id: id(0x7001), state } : {}),
+  approved: mock.exists && state === 'approved',
+  anticipation: mock.anticipation,
+  anticipationAvailable: mock.exists && state === 'approved',
   anticipationCost: null,
-  anticipationEstimate: null,
-  feeBasisPoints: 100,
-  ...(exists && state === 'approved' ? { installmentCost: 'store', anticipationPayer: 'store' } : {}),
+  anticipationEstimate: mock.exists && state === 'approved' ? estimateView(mock.estimate) : null,
+  feeBasisPoints: mock.feeBasisPoints,
+  ...(mock.exists && state === 'approved' ? { installmentCost: 'store', anticipationPayer: mock.payer } : {}),
   ownRates: false,
-  termsAccepted: exists ? 1 : 0,
+  termsAccepted: mock.exists ? 1 : 0,
   termsCurrent: 1,
   termsLabel: '2026-12-02',
   needsTerms: false,
@@ -56,7 +87,7 @@ const problem = (route: Route, status: number, code: string, title: string, extr
 
 /** mockPagamento answers the API for the signed-in Dono: the session, Configurações and the payment account in `state`. */
 export async function mockPagamento(page: Page, state = 'approved'): Promise<Mock> {
-  const mock: Mock = { unlinks: 0, refusal: null, exists: true }
+  const mock: Mock = { unlinks: 0, refusal: null, exists: true, anticipation: false, payer: 'store', payerCalls: [], estimate: { source: 'table', suspect: false }, feeBasisPoints: 100 }
   const session = {
     accessToken: 'e2e-access',
     tokenType: 'Bearer',
@@ -98,7 +129,17 @@ export async function mockPagamento(page: Page, state = 'approved'): Promise<Moc
       return route.fulfill({ json: { origin: null, declareValue: true, postingFee: { basisPoints: 0, fixed: brl(0) }, rules: [], version: 1, melhorEnvioEnabled: false, connection: { state: 'none' } } })
     }
     if (path === '/shipping/connection') return route.fulfill({ json: { state: 'none' } })
-    if (path === '/payments/account' && method === 'GET') return route.fulfill({ json: accountView(mock.exists, state) })
+    if (path === '/payments/account' && method === 'GET') return route.fulfill({ json: accountView(mock, state) })
+    if (path === '/payments/account/anticipation' && method === 'PUT') {
+      mock.anticipation = (JSON.parse(request.postData() ?? '{}') as { enabled: boolean }).enabled
+      return route.fulfill({ json: accountView(mock, state) })
+    }
+    if (path === '/payments/account/anticipation-payer' && method === 'PUT') {
+      const body = JSON.parse(request.postData() ?? '{}') as { payer: 'store' | 'client' }
+      mock.payerCalls.push({ key: request.headers()['idempotency-key'] ?? null, body })
+      mock.payer = body.payer
+      return route.fulfill({ json: accountView(mock, state) })
+    }
     if (path === '/payments/fees') return route.fulfill({ json: { items: [] } })
     if (path === '/payments/account' && method === 'DELETE') {
       mock.unlinks += 1

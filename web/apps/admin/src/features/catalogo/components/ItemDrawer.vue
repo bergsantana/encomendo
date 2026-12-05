@@ -303,7 +303,7 @@ defineExpose({
               :id="asksDepositHintId"
               class="hint"
             >
-              Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede.
+              Se nenhum item do pedido pede sinal, o cliente da página da loja paga o pedido todo ao fazer o pedido, e o pedido feito pela equipe é confirmado ao ser feito. Se um pede, o pedido inteiro pede.
             </p>
           </div>
         </FormGroup>

@@ -25,7 +25,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeHidden()
     await expect(page.getByRole('group', { name: 'Tamanho da prévia' })).toBeHidden()
     await expect(page.getByText('Alta RPM').first()).toBeVisible()
-    for (const name of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
+    for (const name of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações']) await expect(page.getByRole('tab', { name })).toBeVisible()
     await expectNoSideScroll(page)
     await expectThumbSized(
       48,
@@ -34,7 +34,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
       page.getByRole('button', { name: 'Publicar', exact: true }),
       page.getByRole('button', { name: 'Ver prévia' }),
       page.getByRole('tab', { name: 'Modelo' }),
-      page.getByRole('tab', { name: 'Pagamento' }),
+      page.getByRole('tab', { name: 'Informações' }),
       page.getByRole('button', { name: 'Usar este modelo' }),
     )
   })
@@ -80,9 +80,9 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Modelo do negócio' })).toBeVisible()
     await expect(page.getByRole('tabpanel')).toContainText('O modelo muda as palavras da loja')
 
-    await page.getByRole('tab', { name: 'Pagamento' }).click()
-    await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeInViewport({ ratio: 1 })
-    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Pagamento', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: 'Informações' }).click()
+    await expect(page.getByRole('tab', { name: 'Informações' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Informações', exact: true })).toBeVisible()
     await expectNoSideScroll(page)
   })
 
@@ -118,10 +118,7 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expectNoSideScroll(page)
     await expectThumbSized(48, page.getByLabel('Descrição curta'), page.getByLabel('Horário'), page.getByLabel('Endereço para retirada'), page.getByLabel('Título'), page.getByRole('button', { name: 'Adicionar informação' }), page.getByRole('link', { name: 'Alterar em Configurações' }))
 
-    await page.getByRole('tab', { name: 'Pagamento' }).click()
-    await expect(page.getByLabel('Chave', { exact: true })).toBeVisible()
-    await expectNoSideScroll(page)
-    await expectThumbSized(48, page.getByLabel('Tipo'), page.getByLabel('Chave', { exact: true }), page.getByLabel('Nome de quem recebe'), page.getByRole('button', { name: 'Salvar' }))
+    await expect(page.getByRole('tab', { name: 'Pagamento' })).toHaveCount(0)
   })
 
   test('the appearance groups fit 390 px with thumb-sized controls and one Salvar each', async ({ page }) => {
@@ -200,5 +197,23 @@ test.describe('Página da loja at phone size, with the API mocked', () => {
     await expectSheetFits(page, 'Tirar a página do ar?', ['Tirar do ar', 'Voltar'])
     await page.getByRole('dialog').getByRole('button', { name: 'Voltar' }).click()
     await expectNoSideScroll(page)
+  })
+
+  test('a live page that takes no orders says so on a phone, with the link and the confirmation fitting', async ({ page }) => {
+    await mockPortal(page, { published: true })
+    await page.goto('/pagina-da-loja')
+
+    await expect(page.getByText('A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Ir para Pagamento' })).toBeVisible()
+    await expectNoSideScroll(page)
+  })
+
+  test('the Publicar confirmation is a sheet that fits and says the page takes no orders yet', async ({ page }) => {
+    await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    await page.getByRole('button', { name: 'Publicar', exact: true }).click()
+    const sheet = await expectSheetFits(page, 'Publicar a página da loja?', ['Publicar', 'Voltar'])
+    await expect(sheet).toContainText('A página ainda não recebe pedidos: falta a conta do Asaas aprovada.')
   })
 })

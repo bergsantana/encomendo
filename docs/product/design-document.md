@@ -1285,7 +1285,7 @@ A store takes orders through its page only while online payment is on for Encome
 
 #### Pedido: the anticipation of a card payment (Dono)
 
-- Under each card payment made through Asaas while "Antecipação automática do cartão" was on: **"Antecipação: cerca de R$ {valor}"**, with **" (estimado)"** when the rates came from the safety table, and **", paga pelo cliente no Acréscimo do cartão"** when the client paid it. For example: "Antecipação: cerca de R$ 49,80 (estimado), paga pelo cliente no Acréscimo do cartão".
+- Under each card payment made through Asaas while "Antecipação automática do cartão" was on: **"Antecipação: cerca de R$ {valor}"**, with **" (estimado)"** when the rates came from the safety table. For example: "Antecipação: cerca de R$ 49,80 (estimado)". The line never says who paid the anticipation: the API sends the estimate only, and "Taxa de antecipação" in Configurações › Pagamento says who pays it.
 - Pix payments and payments by hand have no such line. The Admin, Funcionário and Visualizador never see it.
 
 #### Configurações › Pagamento: anticipation (Dono)

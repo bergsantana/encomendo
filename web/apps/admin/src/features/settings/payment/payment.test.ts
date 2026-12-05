@@ -8,7 +8,7 @@ import { loadPage } from '../../../pageLoad'
 import { button, closeApps, field, link, openApp } from '../../../testing/app'
 import { authSession, problem } from '../../../testing/fixtures'
 import { encomendaMontagem, settingsUsing, workflows } from '../../../testing/orders'
-import { accountIn, noAccount } from '../../../testing/payments'
+import { accountIn, asaasEstimate, noAccount, tableEstimate } from '../../../testing/payments'
 import { todayHandler } from '../../../testing/today'
 import { waitFor } from '../../../testing/waits'
 import { shippingHandler } from '../shipping/testkit'
@@ -112,6 +112,15 @@ describe('Pagamento without an account', () => {
     expect(payment.text()).toContain('O Asaas envia o acesso da conta para este e-mail.')
     // One primary button on the screen: Salvar of the defaults is the other form's, this one is "Criar conta no Asaas".
     expect(button(payment, 'Criar conta no Asaas').attributes('type')).toBe('submit')
+  })
+
+  it('writes the store\'s own Taxa do Encomendo in the terms step, and says what the page does until the account is approved', async () => {
+    const { wrapper } = await openPayment({ ...noAccount, feeBasisPoints: 150 })
+    expect(section(wrapper).text()).toContain('Sem a conta aprovada, a página da loja fica no ar, mas não recebe pedidos.')
+
+    await button(section(wrapper), 'Receber pelo Asaas').trigger('click')
+
+    expect(section(wrapper).text()).toContain('Em cada pagamento online, 1,5% fica com o Encomendo (Taxa do Encomendo)')
   })
 
   it('opens the terms text with its version label, and closes it with "Fechar"', async () => {
@@ -336,13 +345,20 @@ describe('Pagamento with an account', () => {
     expect(review.wrapper.findAll('a').map((a) => a.text())).not.toContain('Abrir o Asaas')
   })
 
-  it('says Pix and cartão wait for the approval, until the account is approved', async () => {
-    const waiting = await openPayment(accountIn('under_review'))
-    expect(section(waiting.wrapper).text()).toContain('Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja.')
-    waiting.wrapper.unmount()
+  it.each(['awaiting_documents', 'under_review', 'rejected'] as const)('says the page stays up but takes no orders while the account is %s', async (state) => {
+    const { wrapper } = await openPayment(accountIn(state))
 
-    const approved = await openPayment(accountIn('approved'))
-    expect(section(approved.wrapper).text()).not.toContain('Pix e cartão aparecem na página da loja')
+    const text = section(wrapper).text()
+    expect(text).toContain('Até a conta ser aprovada, a página da loja fica no ar, mas não recebe pedidos.')
+    expect(text).toContain('Pix e cartão aparecem na página da loja quando a conta for aprovada. Só então a página recebe pedidos.')
+    expect(text).not.toContain('chave PIX')
+  })
+
+  it('says nothing of the sort once the account is approved', async () => {
+    const { wrapper } = await openPayment(accountIn('approved'))
+
+    expect(section(wrapper).text()).not.toContain('Até a conta ser aprovada')
+    expect(section(wrapper).text()).not.toContain('Pix e cartão aparecem na página da loja')
   })
 
   it('reads the state again with "Atualizar situação" and shows the new one', async () => {
@@ -414,7 +430,7 @@ describe('Pagamento of an approved account', () => {
     const { wrapper } = await openPayment(accountIn('approved'))
     const payment = section(wrapper)
     expect((field(payment, 'A loja paga (parcelado sem juros)').element as HTMLInputElement).checked).toBe(true)
-    expect(payment.text()).toContain('Vale para o cartão em até 12x. Pix e cartão à vista não têm acréscimo.')
+    expect(payment.text()).toContain('Vale para o cartão em até 12x. Pix não tem acréscimo. O cartão à vista só tem acréscimo quando o cliente paga a antecipação.')
 
     await field(payment, 'O cliente paga (o valor da parcela aumenta)').setValue(true)
     await flushPromises()
@@ -432,20 +448,86 @@ describe('Pagamento of an approved account', () => {
     expect(section(fallback.wrapper).text()).toContain('As parcelas usam as tarifas padrão do Asaas. Se a loja negociou outra tarifa, ela não aparece aqui.')
   })
 
-  it.each([
-    ['one rate when the card in 1x and in installments cost the same', { cardOneMonthlyBasisPoints: 249, cardInstallmentMonthlyBasisPoints: 249 }, 'com o custo informado pelo Asaas: 2,49% ao mês.'],
-    ['both rates when they differ', { cardOneMonthlyBasisPoints: 249, cardInstallmentMonthlyBasisPoints: 299 }, 'com o custo informado pelo Asaas: 2,49% ao mês à vista e 2,99% ao mês parcelado.'],
-  ])('fills the cost of the anticipation with %s', async (_name, anticipationCost, sentence) => {
-    const { wrapper } = await openPayment(accountIn('approved', { anticipationCost }))
+  it('words the cost of the anticipation from the API\'s rates and examples, "(estimado)" when the table priced it', async () => {
+    const { wrapper } = await openPayment(accountIn('approved'))
 
-    expect(section(wrapper).text()).toContain('Ligada: o Asaas adianta o dinheiro do cartão, ' + sentence)
+    const text = plain(section(wrapper).text())
+    expect(text).toContain('Receber antes tem custo. O Asaas cobra por mês antecipado: 2,00% ao mês no cartão à vista e 2,49% ao mês no parcelado (estimado).')
+    expect(text).toContain('Exemplo: R$ 1.000,00 à vista: cerca de R$ 20,00. R$ 1.000,00 em 3x: cerca de R$ 49,80.')
+    expect(text).toContain('O Asaas conta os dias até cada parcela cair, então o valor real pode ser um pouco diferente.')
+    expect(text).not.toContain('com o custo informado pelo Asaas')
+    expect(section(wrapper).find('[role=alert]').exists()).toBe(false)
   })
 
-  it('leaves the cost out, with the sentence ending at "pelo Asaas.", when Asaas did not say it', async () => {
-    const { wrapper } = await openPayment(accountIn('approved', { anticipationCost: null }))
+  it('drops "(estimado)" when both rates are the account\'s own', async () => {
+    const { wrapper } = await openPayment(accountIn('approved', { anticipationEstimate: asaasEstimate }))
 
-    expect(section(wrapper).text()).toContain('com o custo informado pelo Asaas.')
-    expect(section(wrapper).text()).not.toContain('ao mês')
+    const text = plain(section(wrapper).text())
+    expect(text).toContain('1,89% ao mês no cartão à vista e 1,99% ao mês no parcelado.')
+    expect(text).toContain('R$ 1.000,00 à vista: cerca de R$ 18,90. R$ 1.000,00 em 3x: cerca de R$ 39,80.')
+    expect(text).not.toContain('(estimado)')
+  })
+
+  it('shows the cost note while the switch is off too, and leaves it out when the API has no estimate', async () => {
+    const off = await openPayment(accountIn('approved', { anticipation: false }))
+    expect(section(off.wrapper).text()).toContain('Receber antes tem custo.')
+    off.wrapper.unmount()
+
+    const none = await openPayment(accountIn('approved', { anticipationEstimate: null }))
+    expect(section(none.wrapper).text()).not.toContain('Receber antes tem custo.')
+  })
+
+  it('warns about a suspect rate with the rate Asaas reported', async () => {
+    const { wrapper } = await openPayment(accountIn('approved', { anticipationEstimate: { ...tableEstimate, suspect: true, suspectBasisPoints: 650 } }))
+
+    expect(plain(section(wrapper).get('[role=alert]').text())).toBe('O Asaas informou 6,50% ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo.')
+  })
+
+  it('chooses who pays the anticipation at once, with an Idempotency-Key, and says so', async () => {
+    const seen: { key: string | null; body: unknown }[] = []
+    server.use(
+      http.put('*/api/v1/admin/payments/account/anticipation-payer', async ({ request }) => {
+        const body = (await request.json()) as { payer: 'store' | 'client' }
+        seen.push({ key: request.headers.get('Idempotency-Key'), body })
+        return HttpResponse.json(accountIn('approved', { anticipation: true, anticipationPayer: body.payer }))
+      }),
+    )
+    const { wrapper } = await openPayment(accountIn('approved', { anticipation: true }))
+    const payment = section(wrapper)
+    expect(payment.text()).toContain('Taxa de antecipação')
+    expect((field(payment, 'A loja paga').element as HTMLInputElement).checked).toBe(true)
+    expect(payment.text()).toContain('Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão, numa linha só, também no cartão à vista. Diferenças de arredondamento ou de taxa ficam com a loja.')
+
+    await field(payment, 'O cliente paga (entra no Acréscimo do cartão)').setValue(true)
+    await flushPromises()
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.body).toEqual({ payer: 'client' })
+    expect(seen[0]?.key).toMatch(/^[0-9a-f-]{36}$/)
+    expect(section(wrapper).get('[role=status]').text()).toBe('Taxa de antecipação: o cliente paga.')
+    expect((field(section(wrapper), 'O cliente paga (entra no Acréscimo do cartão)').element as HTMLInputElement).checked).toBe(true)
+
+    await field(section(wrapper), 'A loja paga').setValue(true)
+    await flushPromises()
+    expect(section(wrapper).get('[role=status]').text()).toBe('Taxa de antecipação: a loja paga.')
+    expect(seen[1]?.key).not.toBe(seen[0]?.key)
+  })
+
+  it('keeps "Taxa de antecipação" off, with its reason, while the anticipation is off', async () => {
+    const { wrapper } = await openPayment(accountIn('approved', { anticipation: false, anticipationPayer: 'client' }))
+    const payment = section(wrapper)
+
+    expect((field(payment, 'A loja paga').element as HTMLInputElement).disabled).toBe(true)
+    expect((field(payment, 'O cliente paga (entra no Acréscimo do cartão)').element as HTMLInputElement).disabled).toBe(true)
+    // The choice is kept while the switch is off.
+    expect((field(payment, 'O cliente paga (entra no Acréscimo do cartão)').element as HTMLInputElement).checked).toBe(true)
+    expect(payment.text()).toContain('Ligue a antecipação para escolher.')
+  })
+
+  it('hides "Taxa de antecipação" when Asaas does not answer for the anticipation', async () => {
+    const { wrapper } = await openPayment(accountIn('approved', { anticipationAvailable: false }))
+
+    expect(section(wrapper).text()).not.toContain('Taxa de antecipação')
   })
 
   it('turns the automatic anticipation on and off at once, saying so', async () => {
@@ -505,7 +587,7 @@ describe('Pagamento of an approved account', () => {
     const text = plain(section(wrapper).text())
     expect(text).toContain('Taxa do Encomendo')
     expect(text).toContain('Este mês: R$ 3,00 em 3 pagamentos.')
-    expect(text).toContain('1% de cada pagamento online, já descontado no Asaas.')
+    expect(text).toContain('1% de cada pagamento online, já descontado no Asaas. Pagamentos registrados à mão, só em pedidos feitos pela equipe, não pagam a taxa.')
   })
 
   it('says R$ 0,00 in 0 payments before the first online payment', async () => {
@@ -540,6 +622,12 @@ describe('Pagamento of an approved account', () => {
       ['novembro de 2026', '1', 'R$ 99,00', 'R$ 1,00', 'R$ 0,00'],
     ])
     expect(table.findAll('td').every((td) => td.attributes('data-label') !== undefined)).toBe(true)
+  })
+
+  it('writes the store\'s own rate in the hint of the Taxa do Encomendo', async () => {
+    const { wrapper } = await openPayment(accountIn('approved', { feeBasisPoints: 250 }))
+
+    expect(section(wrapper).text()).toContain('2,5% de cada pagamento online, já descontado no Asaas.')
   })
 
   it('shows neither the settings nor the fee before the account is approved', async () => {

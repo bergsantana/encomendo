@@ -10,7 +10,6 @@ import {
   publishStorefront,
   saveStorefrontInfo,
   saveStorefrontLook,
-  saveStorefrontPix,
   saveStorefrontSections,
   setPortalPhoto,
   type StorePreview,
@@ -34,7 +33,6 @@ import {
   catalogDisplayDraft,
   checkInfo,
   checkLook,
-  checkPix,
   checkSections,
   conflictMessage,
   dirtyGroups,
@@ -51,8 +49,6 @@ import {
   lookRequest,
   mergePreview,
   nothingPublishedMessage,
-  pixDraft,
-  pixRequest,
   type PortalTab,
   sameValue,
   savedMessage,
@@ -394,7 +390,7 @@ export const usePortalStore = defineStore('portal', () => {
     return { name: styleFileName(slug), text: styleFileText(currentDraft()) }
   }
 
-  // ---- Catálogo, Informações, Pagamento ----
+  // ---- Catálogo, Informações ----
 
   /** saveSections saves the switches, the "Filtro da página" and "Exibição de preços". */
   async function saveSections(): Promise<boolean> {
@@ -424,19 +420,6 @@ export const usePortalStore = defineStore('portal', () => {
     }
     const done = await write((version) => saveStorefrontInfo(api, infoRequest(info, version)), savedMessage, { save: true })
     if (done) currentDraft().info = infoDraft(current())
-    return done
-  }
-
-  /** savePix saves "Pagamento"; an empty key removes the PIX key. */
-  async function savePix(): Promise<boolean> {
-    const pix = currentDraft().pix
-    const wrong = checkPix(pix)
-    if (Object.keys(wrong).length > 0) {
-      refuse(wrong)
-      return false
-    }
-    const done = await write((version) => saveStorefrontPix(api, pixRequest(pix, version)), savedMessage, { save: true })
-    if (done) currentDraft().pix = pixDraft(current())
     return done
   }
 
@@ -547,7 +530,6 @@ export const usePortalStore = defineStore('portal', () => {
     exportedStyle,
     saveSections,
     saveInfo,
-    savePix,
     publish,
     unpublish,
     copyAddress,

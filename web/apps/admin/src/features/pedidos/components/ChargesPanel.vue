@@ -19,11 +19,18 @@ import { formatDate, formatMoney } from '../../../format'
 import { paymentKindLabel } from '../../../paymentLabels'
 import { chargeEventText, chargeStateView, contested, moneyAttempt, toRefund } from '../charges'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   charges: readonly OrderCharge[]
   timeZone?: string
   /** canCharge offers "Cobrar pelo Asaas": the order is open, something is due and the role may write orders. */
   canCharge: boolean
+  /**
+   * belowMinimum is set for a store page order whose saldo is under Asaas's
+   * minimum: it can't be paid by hand either, so "Cobrar pelo Asaas" is off
+   * and the sentence says why (ADR 0048, choice D). `canDiscount` adds the
+   * way out, for the Dono and the Admin.
+   */
+  belowMinimum?: { balance: { cents: number; currency: string }; minimum: { cents: number; currency: string }; canDiscount: boolean } | null
   /** canCancel offers "Cancelar cobrança" on an open Cobrança. */
   canCancel: boolean
   /** canRefund offers "Devolver pelo Asaas" (the Dono). */
@@ -32,7 +39,7 @@ const props = defineProps<{
   /** notice is what the last action did ("Devolução pedida ao Asaas."); `error` is its refusal. */
   notice: string | null
   error: string | null
-}>()
+}>(), { timeZone: undefined, belowMinimum: null })
 
 const emit = defineEmits<{
   charge: []
@@ -236,11 +243,22 @@ function feeOf(charge: OrderCharge): string {
       class="buttons"
     >
       <BaseButton
-        :disabled="busy"
+        :disabled="busy || belowMinimum !== null"
         @click="emit('charge')"
       >
         Cobrar pelo Asaas
       </BaseButton>
+      <template v-if="belowMinimum">
+        <p class="below">
+          O saldo de {{ money(belowMinimum.balance) }} fica abaixo do mínimo para pagamento online ({{ money(belowMinimum.minimum) }}).
+        </p>
+        <p
+          v-if="belowMinimum.canDiscount"
+          class="below"
+        >
+          Para fechar o pedido, dê esse valor como desconto em Alterar pedido.
+        </p>
+      </template>
     </div>
   </PageSection>
 </template>
@@ -298,6 +316,12 @@ thead th {
   display: flex;
   flex-wrap: wrap;
   gap: var(--enc-space-2);
+}
+/* The sentence under a disabled "Cobrar pelo Asaas" takes its own line. */
+.below {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--enc-ink-secondary);
 }
 
 @media (max-width: 640px) {

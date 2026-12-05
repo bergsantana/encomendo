@@ -1,8 +1,9 @@
 import type { Page, Route } from '@playwright/test'
 
-// The API of "Pagar ao fazer o pedido" in the admin (ADR 0046): Configurações ›
+// The API of the store page order in the admin (ADR 0046, ADR 0048): Configurações ›
 // Prazos e sinal, the Pedidos list with its chip "Aguardando pagamento" and the
-// order screen of an order that waits for its payment, for the specs that run
+// order screen of a store page order, awaiting its payment or already in the
+// flow (paid only through Asaas: no "Registrar pagamento"), for the specs that run
 // against `vite preview` with no backend (pedidos-pagamento.mock.spec.ts and
 // phone-pedidos-pagamento.mock.spec.ts). The answers are written from
 // docs/api/openapi.yaml. The settings and the order are kept in memory, so a
@@ -26,14 +27,16 @@ const joao = { id: id(101), name: 'João Pereira', phone: '5592991234567' }
 /** Options changes what the mock starts with. */
 export interface Options {
   role?: 'owner' | 'admin' | 'staff'
-  /** available is `paysAtCheckoutAvailable`: true, false, or left out while Asaas is off on the server. */
-  available?: boolean
-  /** stored is `paysAtCheckout`. */
-  stored?: boolean
-  /** suggested is `paysAtCheckoutSuggested`. */
-  suggested?: boolean
   /** asksDeposit is "Pedir sinal". */
   asksDeposit?: boolean
+  /** account is the store's Asaas account: approved (the default), still under review, or off on the server (every payment route answers 404). */
+  account?: 'approved' | 'under_review' | 'off'
+  /** flow puts the order in the flow, released from its checkout, instead of awaiting its payment. */
+  flow?: boolean
+  /** balanceCents is what the order still owes; the default is the whole order, R$ 1.299,90. */
+  balanceCents?: number
+  /** cardPayment adds a paid card Cobrança of R$ 300,00 in 3x, with the anticipation the Dono sees (R$ 49,80, estimated). */
+  cardPayment?: boolean
 }
 
 /** Mock is what a spec can look at after the screens called the API. */
@@ -62,25 +65,54 @@ export const orderUrl = `/pedidos/${id(201)}`
 export async function mockPedidosPagamento(page: Page, options: Options = {}): Promise<Mock> {
   const role = options.role ?? 'owner'
   const mock: Mock = { saves: [], releases: [], lists: [] }
-  const settingsState = {
-    asksDeposit: options.asksDeposit ?? true,
-    paysAtCheckout: options.stored ?? false,
-    suggested: options.suggested === true,
-    version: 7,
-  }
+  const account = options.account ?? 'approved'
+  const settingsState = { asksDeposit: options.asksDeposit ?? true, version: 7 }
   // The deadline is a fixed instant: 15:30 of a Sunday in the store's zone.
   const checkout = { state: 'awaiting', kind: 'balance', amount: brl(129990), expiresAt: '2026-12-06T18:30:00Z' }
   let orderCheckout: Record<string, unknown> = checkout
-  let current = waiting
+  let current = options.flow === true ? (statuses[2] ?? waiting) : waiting
+  if (options.flow === true) orderCheckout = { ...checkout, state: 'released' }
   let version = 1
-
+  const balance = options.balanceCents ?? 129990
+  const cardPaymentId = id(5001)
+  const payments = options.cardPayment === true ? [{ id: cardPaymentId, kind: 'deposit', amount: brl(30000), method: 'cartao_credito', recordedBy: { id: '', name: '' }, recordedAt: '2026-12-05T19:00:00Z' }] : []
+  // The Dono's answer carries the anticipation; the table priced it, so it is "estimado".
+  const cardCharge = () => ({
+    id: id(8001),
+    orderId: id(201),
+    kind: 'deposit',
+    amount: brl(30000),
+    origin: 'store',
+    state: 'paid',
+    expiresAt: '2026-12-06T18:30:00Z',
+    createdBy: null,
+    createdAt: '2026-12-05T18:35:00Z',
+    needsRefund: false,
+    events: [],
+    attempts: [
+      {
+        id: id(8101),
+        method: 'card',
+        installments: 3,
+        amount: brl(30000),
+        cardSurcharge: brl(0),
+        total: brl(30000),
+        state: 'confirmed',
+        refunded: brl(0),
+        refundable: brl(30000),
+        refundWholeOnly: false,
+        paymentId: cardPaymentId,
+        pixExpiresAt: null,
+        createdAt: '2026-12-05T18:35:00Z',
+        ...(role === 'owner' ? { fee: brl(300), feeRefunded: brl(0), anticipationCents: 4980, anticipationEstimated: true } : {}),
+      },
+    ],
+  })
   const settings = () => ({
     stockEnabled: false,
     productionEnabled: false,
     purchaseBeforeDeposit: false,
     asksDeposit: settingsState.asksDeposit,
-    ...(options.available === undefined ? {} : { paysAtCheckout: settingsState.paysAtCheckout, paysAtCheckoutAvailable: options.available }),
-    ...(options.available === true && settingsState.suggested ? { paysAtCheckoutSuggested: true } : {}),
     depositPercent: 50,
     assemblyDays: 3,
     safetyMarginDays: 2,
@@ -95,6 +127,7 @@ export async function mockPedidosPagamento(page: Page, options: Options = {}): P
     id: id(201),
     number: 'P-0231',
     origin: 'store',
+    onlineOnly: true,
     customer: { id: joao.id, name: joao.name, phone: joao.phone, whatsappUrl: `https://wa.me/${joao.phone}` },
     status: current,
     workflow,
@@ -111,11 +144,11 @@ export async function mockPedidosPagamento(page: Page, options: Options = {}): P
     depositDue: brl(0),
     depositOwed: brl(0),
     depositPaid: false,
-    paid: brl(0),
-    balanceDue: brl(129990),
+    paid: brl(options.cardPayment === true ? 30000 : 0),
+    balanceDue: brl(balance),
     refundDue: brl(0),
     released: false,
-    payments: [],
+    payments,
     releaseDate: null,
     deliveryDate: '2026-12-13',
     deliveryDateChanged: false,
@@ -146,11 +179,6 @@ export async function mockPedidosPagamento(page: Page, options: Options = {}): P
       const sent = body()
       mock.saves.push(sent)
       settingsState.asksDeposit = sent.asksDeposit !== false
-      if (typeof sent.paysAtCheckout === 'boolean') {
-        settingsState.paysAtCheckout = sent.paysAtCheckout
-        // Any answer ends the suggestion, as the server's null becomes a choice.
-        settingsState.suggested = false
-      }
       settingsState.version += 1
       return route.fulfill({ json: settings() })
     }
@@ -158,9 +186,10 @@ export async function mockPedidosPagamento(page: Page, options: Options = {}): P
     if (path === '/status-workflows') return route.fulfill({ json: { items: [workflow] } })
     if (path === '/production/stages') return route.fulfill({ json: { stages: [], version: 0 } })
     if (path === '/payments/account') {
-      if (options.available === undefined) return problem(route, 404, 'not_found', 'Não encontrado')
+      if (account === 'off') return problem(route, 404, 'not_found', 'Não encontrado')
+      const approved = account === 'approved'
       return route.fulfill({
-        json: { exists: true, id: id(7001), state: options.available ? 'approved' : 'under_review', approved: options.available, anticipation: false, anticipationAvailable: options.available, installmentCost: 'store', ownRates: options.available, termsAccepted: 1, termsCurrent: 1, termsLabel: '2026-12-02', needsTerms: false, minimum: brl(500), anticipationCost: null, anticipationEstimate: null, feeBasisPoints: 100, anticipationPayer: 'store' },
+        json: { exists: true, id: id(7001), state: account, approved, anticipation: false, anticipationAvailable: approved, installmentCost: 'store', ownRates: approved, termsAccepted: 1, termsCurrent: 1, termsLabel: '2026-12-02', needsTerms: false, minimum: brl(500), anticipationCost: null, anticipationEstimate: null, feeBasisPoints: 100, anticipationPayer: 'store' },
       })
     }
     if (path === '/payments/fees') return route.fulfill({ json: { items: [] } })
@@ -175,7 +204,10 @@ export async function mockPedidosPagamento(page: Page, options: Options = {}): P
     }
     if (path === `/orders/${id(201)}` && method === 'GET') return route.fulfill({ json: order() })
     if (path === `/orders/${id(201)}/history`) return route.fulfill({ json: { items: [{ kind: 'created', at: '2026-12-05T18:30:00Z', by: null, origin: 'store', checkout: true }] } })
-    if (path === `/orders/${id(201)}/charges`) return problem(route, 404, 'not_found', 'Não encontrado')
+    if (path === `/orders/${id(201)}/charges`) {
+      if (account === 'off') return problem(route, 404, 'not_found', 'Não encontrado')
+      return route.fulfill({ json: { items: options.cardPayment === true ? [cardCharge()] : [], approved: account === 'approved', minimum: brl(500) } })
+    }
     if (path === `/purchasing/orders/${id(201)}/lines`) return route.fulfill({ json: { items: [] } })
     if (path === `/orders/${id(201)}/release`) {
       mock.releases.push(body())

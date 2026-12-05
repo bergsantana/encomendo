@@ -27,7 +27,7 @@ enableAutoUnmount(afterEach)
 afterEach(closeApps)
 
 const kitId = '0190f3c4-5e1a-7b2c-8d3e-000000000210'
-const hintText = 'Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede.'
+const hintText = 'Se nenhum item do pedido pede sinal, o cliente da página da loja paga o pedido todo ao fazer o pedido, e o pedido feito pela equipe é confirmado ao ser feito. Se um pede, o pedido inteiro pede.'
 
 function kitSummary(): KitSummary {
   return { id: kitId, name: 'Kit Café Racer', itemCount: 1, price: brl(40000), priceOnRequest: false, singleItemsTotal: brl(45000), totalDays: 20, published: true, archived: false, cover: null, version: 2 }

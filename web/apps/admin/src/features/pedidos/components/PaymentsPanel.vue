@@ -8,11 +8,17 @@
  * (`online`, found through its Cobrança) says "(Asaas)" and its installments
  * under "Forma", the "Acréscimo do cartão" the client paid and "Devolvido" for a
  * part given back; it has no "Anular" (real money goes back through
- * "Devolver pelo Asaas", the owner's). The slot holds "Cobranças".
+ * "Devolver pelo Asaas", the owner's). A card payment made with the
+ * anticipation on adds "Antecipação: cerca de R$ {valor}" (the API sends it to
+ * the Dono only). A store page order (`onlineOnly`) is paid only through Asaas
+ * (ADR 0048): in place of "Registrar pagamento" a sentence says so, and with no
+ * approved account it says charging is not possible, with "Ir para Pagamento"
+ * for the Dono. The slot holds "Cobranças".
  */
 import type { Order } from '@encomendo/api'
 import { BaseButton, PageSection } from '@encomendo/ui'
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { formatDate, formatMargin, formatMoney } from '../../../format'
 import { paymentKindLabel, paymentMethodLabel } from '../../../paymentLabels'
@@ -30,8 +36,12 @@ const props = withDefaults(
     online?: ReadonlyMap<string, OnlinePayment>
     /** canRefund offers "Devolver pelo Asaas" on an online payment (the Dono). */
     canRefund?: boolean
+    /** accountApproved is whether the store's Asaas account is approved, as the Cobranças list says; null while it is not read. */
+    accountApproved?: boolean | null
+    /** canOpenPayment offers "Ir para Pagamento" (the Dono). */
+    canOpenPayment?: boolean
   }>(),
-  { timeZone: undefined, online: () => new Map(), canRefund: false },
+  { timeZone: undefined, online: () => new Map(), canRefund: false, accountApproved: null, canOpenPayment: false },
 )
 
 const emit = defineEmits<{
@@ -50,6 +60,11 @@ const rows = computed(() =>
 )
 
 const money = (value: { cents: number; currency: string }) => formatMoney(value.cents, value.currency)
+
+/** onlineOnly is true for a store page order: it is paid only through Asaas, so there is no "Registrar pagamento". */
+const onlineOnly = computed(() => props.order.onlineOnly === true)
+/** cannotCharge is true while the store has no approved account, so nothing can be charged either. */
+const cannotCharge = computed(() => props.accountApproved === false)
 </script>
 
 <template>
@@ -161,23 +176,30 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             >: {{ payment.voided.reason }}</span></span>
           </td>
           <td
-            class="enc-cards__meta"
+            class="enc-cards__meta forma"
             data-label="Forma"
           >
-            <template v-if="attempt">
-              {{ onlineForm(attempt) }}
-              <span
-                v-if="attempt.cardSurcharge.cents > 0"
-                class="extra"
-              >Acréscimo do cartão: {{ money(attempt.cardSurcharge) }}</span>
-              <span
-                v-if="attempt.refunded.cents > 0"
-                class="extra"
-              >Devolvido {{ money(attempt.refunded) }}</span>
-            </template>
-            <template v-else>
-              {{ paymentMethodLabel(payment.method) }}
-            </template>
+            <!-- One flex child inside the phone card's inline-flex cell, so the extra lines stack instead of lining up sideways. -->
+            <span class="forma__text">
+              <template v-if="attempt">
+                {{ onlineForm(attempt) }}
+                <span
+                  v-if="attempt.cardSurcharge.cents > 0"
+                  class="extra"
+                >Acréscimo do cartão: {{ money(attempt.cardSurcharge) }}</span>
+                <span
+                  v-if="attempt.refunded.cents > 0"
+                  class="extra"
+                >Devolvido {{ money(attempt.refunded) }}</span>
+                <span
+                  v-if="attempt.anticipationCents !== undefined"
+                  class="extra"
+                >Antecipação: cerca de {{ money({ cents: attempt.anticipationCents, currency: attempt.amount.currency }) }}{{ attempt.anticipationEstimated ? ' (estimado)' : '' }}</span>
+              </template>
+              <template v-else>
+                {{ paymentMethodLabel(payment.method) }}
+              </template>
+            </span>
           </td>
           <td
             class="number enc-number enc-cards__aside"
@@ -215,7 +237,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
 
     <div class="buttons">
       <BaseButton
-        v-if="canRecord"
+        v-if="canRecord && !onlineOnly"
         :disabled="busy"
         @click="emit('record')"
       >
@@ -229,6 +251,22 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
         Liberar sem sinal
       </BaseButton>
     </div>
+
+    <p
+      v-if="canRecord && onlineOnly"
+      class="online-only"
+    >
+      <template v-if="cannotCharge">
+        Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada.
+        <RouterLink
+          v-if="canOpenPayment"
+          :to="{ name: 'settings', hash: '#pagamento' }"
+        >Ir para Pagamento</RouterLink>
+      </template>
+      <template v-else>
+        Pedido da página da loja: pago só pelo Asaas. Para o saldo, use Cobrar pelo Asaas.
+      </template>
+    </p>
 
     <slot />
   </PageSection>
@@ -297,6 +335,10 @@ tr[data-voided='true'] .number {
   flex-wrap: wrap;
   gap: 8px;
 }
+.online-only {
+  margin: 0;
+  color: var(--enc-ink-secondary);
+}
 
 @media (max-width: 640px) {
   dl {
@@ -324,6 +366,12 @@ tr[data-voided='true'] .number {
     flex: 0 0 100%;
     height: 0;
     margin-top: -4px;
+  }
+  /* The cell may take the whole line and wrap its text, so a long extra line never widens the page. */
+  table.enc-cards--rows tbody td.forma {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
   table.enc-cards--rows tbody td.enc-cards__actions:empty {
     display: none;

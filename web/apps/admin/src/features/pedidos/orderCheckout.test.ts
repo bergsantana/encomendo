@@ -201,7 +201,7 @@ describe('the order screen while it awaits the payment', () => {
     await button(wrapper, 'Liberar sem o pagamento').trigger('click')
     const dialog = wrapper.get('[role=dialog]')
     expect(dialog.get('h2').text()).toBe('Liberar sem o pagamento?')
-    expect(dialog.text()).toContain('Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois, direto com a loja.')
+    expect(dialog.text()).toContain('Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois pelo link do pedido, por Pix ou cartão.')
     await button(dialog, 'Liberar').trigger('click')
     await flushPromises()
 

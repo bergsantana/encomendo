@@ -1,4 +1,4 @@
-import type { ChargeAttempt, OrderCharge, PaymentAccount } from '@encomendo/api'
+import type { AnticipationEstimate, ChargeAttempt, OrderCharge, PaymentAccount } from '@encomendo/api'
 
 import { brl } from './orders'
 
@@ -29,6 +29,21 @@ export const noAccount: PaymentAccount = {
   feeBasisPoints: 100,
 }
 
+/** tableEstimate is the cost note when the server's safety table priced it (2,00% and 2,49% ao mês, ADR 0048). */
+export const tableEstimate: AnticipationEstimate = {
+  cardOneMonthlyBasisPoints: 200,
+  cardInstallmentMonthlyBasisPoints: 249,
+  source: 'table',
+  suspect: false,
+  examples: [
+    { installments: 1, amount: brl(100000), cost: brl(2000) },
+    { installments: 3, amount: brl(100000), cost: brl(4980) },
+  ],
+}
+
+/** asaasEstimate is the cost note when both rates are the account's own, as Asaas reports them. */
+export const asaasEstimate: AnticipationEstimate = { ...tableEstimate, cardOneMonthlyBasisPoints: 189, cardInstallmentMonthlyBasisPoints: 199, source: 'asaas', examples: [{ installments: 1, amount: brl(100000), cost: brl(1890) }, { installments: 3, amount: brl(100000), cost: brl(3980) }] }
+
 /** accountIn is an account in the given state; an approved one has its settings. */
 export function accountIn(state: NonNullable<PaymentAccount['state']>, overrides: Partial<PaymentAccount> = {}): PaymentAccount {
   const approved = state === 'approved'
@@ -41,6 +56,8 @@ export function accountIn(state: NonNullable<PaymentAccount['state']>, overrides
     anticipation: false,
     anticipationAvailable: approved,
     installmentCost: 'store',
+    anticipationPayer: 'store',
+    anticipationEstimate: approved ? tableEstimate : null,
     ownRates: approved,
     termsAccepted: 1,
     ...overrides,

@@ -102,8 +102,8 @@ export async function publishStorePage(api: Api, description: string): Promise<v
 
 /**
  * fillPortalTabs walks Página da loja's tabs the way an owner does: it picks
- * the Motos template, the Vinho colour, the info and a PIX key, saving each
- * tab, and returns when the last save is shown. It works at desktop and phone
+ * the Motos template, the Vinho colour and the info, saving each tab (the PIX
+ * key tab is gone, ADR 0048), and returns when the last save is shown. It works at desktop and phone
  * width: the tabs and their Salvar buttons are the same.
  */
 export async function fillPortalTabs(page: Page, description: string): Promise<void> {
@@ -124,12 +124,6 @@ export async function fillPortalTabs(page: Page, description: string): Promise<v
   await page.getByLabel('Descrição curta').fill(description)
   await page.getByLabel('Horário').fill('Seg a sex, 9h às 18h')
   await page.getByLabel('Endereço para retirada').fill('Rua das Flores, 10')
-  await page.getByRole('button', { name: 'Salvar' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Página da loja salva.' })).toBeVisible()
-
-  await page.getByRole('tab', { name: 'Pagamento' }).click()
-  await page.getByLabel('Chave', { exact: true }).fill(pixKey)
-  await page.getByLabel('Nome de quem recebe').fill('Oficina Teste')
   await page.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Página da loja salva.' })).toBeVisible()
 }

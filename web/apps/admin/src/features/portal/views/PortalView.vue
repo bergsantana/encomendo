@@ -7,14 +7,14 @@
  * "Publicar" or "Tirar do ar", both asking first). "Computador" and
  * "Celular" sit with the preview they change, on its own sheet. Under the
  * head the groups "Modelo", "Identidade e cores", "Cabeçalho", "Banner
- * principal", "Faixa", "Catálogo", "Rodapé", "Informações" and "Pagamento" sit
+ * principal", "Faixa", "Catálogo", "Rodapé" and "Informações" sit
  * beside the live preview, each group on a sheet saved with its own "Salvar"
  * (the five look groups share one write, so a "Salvar" there saves every look
  * change; "Importar estilo" and "Exportar estilo" are in "Identidade e cores").
  * A click on a part of the preview opens its group; a refused save opens the
  * group of its first wrong field. By viewport, in CSS: 1360 px and up is a
  * rail of groups, the preview and the group's panel; 901 to 1359 px is the
- * groups as a tab list across the top (it scrolls sideways when nine do not
+ * groups as a tab list across the top (it scrolls sideways when eight do not
  * fit), the panel and the preview under it; 900 px and below is one group at a
  * time with the preview behind "Ver prévia", a full-screen sheet that is
  * always a phone. "Computador" needs the three-zone layout (1360 px and up):
@@ -42,7 +42,6 @@ import HeaderTab from '../components/HeaderTab.vue'
 import ImportStyleDialog from '../components/ImportStyleDialog.vue'
 import IdentityTab from '../components/IdentityTab.vue'
 import InfoTab from '../components/InfoTab.vue'
-import PixTab from '../components/PixTab.vue'
 import PortalPreview from '../components/PortalPreview.vue'
 import PortalToolbar from '../components/PortalToolbar.vue'
 import StripTab from '../components/StripTab.vue'
@@ -56,6 +55,8 @@ const { storefront, templates, attributes, whatsappPhone, draft, loadError, prev
   storeToRefs(store)
 const { words } = storeToRefs(useWordsStore())
 const canSettings = usePermission('settings:write')
+/** canOpenPayment is the Dono: Configurações › Pagamento is theirs alone (`payment:account`). */
+const canOpenPayment = usePermission('payment:account')
 
 const tab = ref<PortalTab>('modelo')
 const asking = ref<'publish' | 'unpublish' | null>(null)
@@ -169,6 +170,8 @@ async function confirmed(): Promise<void> {
         :conflict="conflict ? error : null"
         :copied="copied"
         :busy="busy"
+        :takes-orders="storefront.onlinePaymentApproved"
+        :can-open-payment="canOpenPayment"
         @copy="store.copyAddress()"
         @reload="store.reload()"
         @publish="asking = 'publish'"
@@ -305,21 +308,13 @@ async function confirmed(): Promise<void> {
             @save="store.saveLook()"
           />
           <InfoTab
-            v-else-if="tab === 'informacoes'"
+            v-else
             v-model="draft.info"
             :issues="issues"
             :busy="busy"
             :whatsapp="whatsapp"
             :can-change-whatsapp="canSettings"
             @save="store.saveInfo()"
-          />
-          <PixTab
-            v-else
-            v-model="draft.pix"
-            :issues="issues"
-            :busy="busy"
-            :online-payment-approved="storefront?.onlinePaymentApproved === true"
-            @save="store.savePix()"
           />
         </PageSection>
 
@@ -369,6 +364,9 @@ async function confirmed(): Promise<void> {
         @close="asking = null"
       >
         Ela fica aberta para qualquer pessoa em {{ host }}.
+        <template v-if="!storefront.onlinePaymentApproved">
+          A página ainda não recebe pedidos: falta a conta do Asaas aprovada.
+        </template>
       </ConfirmDialog>
       <ConfirmDialog
         v-if="asking === 'unpublish'"

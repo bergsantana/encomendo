@@ -20,7 +20,7 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(page.getByRole('heading', { name: 'Página da loja', exact: true })).toBeVisible()
     await expect(page.getByText('altarpm.encomendo.com.br')).toBeVisible()
     await expect(page.getByText('Em preparação', { exact: true })).toBeVisible()
-    for (const name of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento']) await expect(page.getByRole('tab', { name })).toBeVisible()
+    for (const name of ['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações']) await expect(page.getByRole('tab', { name })).toBeVisible()
 
     // At desktop width the preview sits to the right of the form, at phone width, and there is no "Ver prévia" button.
     const preview = page.getByRole('img', { name: 'Prévia da página da loja' })
@@ -100,20 +100,20 @@ test.describe('Página da loja with the API mocked', () => {
   })
 
   for (const width of [901, 1000, 1100, 1359]) {
-    test(`at ${width} px the nine groups are one row that scrolls on its own, with the preview beside the form`, async ({ page }) => {
+    test(`at ${width} px the eight groups are one row that scrolls on its own, with the preview beside the form`, async ({ page }) => {
       await mockPortal(page)
       await page.setViewportSize({ width, height: 900 })
       await page.goto('/pagina-da-loja')
 
       const tabs = page.getByRole('tablist', { name: 'Seções da página da loja' })
-      await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeVisible()
+      await expect(page.getByRole('tab', { name: 'Informações' })).toBeVisible()
       // The row may be wider than its box (it scrolls), but never widens the page.
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
-      const boxes = await Promise.all(['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento'].map((name) => page.getByRole('tab', { name }).boundingBox()))
+      const boxes = await Promise.all(['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações'].map((name) => page.getByRole('tab', { name }).boundingBox()))
       expect(new Set(boxes.map((box) => box?.y)).size, 'one row').toBe(1)
       // The open group is always brought into view, whatever its place in the row.
-      await page.getByRole('tab', { name: 'Pagamento' }).click()
-      await expect(page.getByRole('tab', { name: 'Pagamento' })).toBeInViewport({ ratio: 1 })
+      await page.getByRole('tab', { name: 'Informações' }).click()
+      await expect(page.getByRole('tab', { name: 'Informações' })).toBeInViewport({ ratio: 1 })
       expect(await tabs.evaluate((node) => node.scrollWidth >= node.clientWidth)).toBe(true)
       await expect(page.getByRole('img', { name: 'Prévia da página da loja' })).toBeVisible()
     })
@@ -196,16 +196,52 @@ test.describe('Página da loja with the API mocked', () => {
     await expect(page.getByText('(92) 99123-4567')).toBeVisible()
   })
 
-  test('Pagamento shows what the server says about the key next to it', async ({ page }) => {
-    await mockPortal(page)
+  test('there is no Pagamento tab and no PIX key: the page is paid only through Asaas', async ({ page }) => {
+    const mock = await mockPortal(page)
     await page.goto('/pagina-da-loja')
-    await page.getByRole('tab', { name: 'Pagamento' }).click()
 
-    await expect(page.getByText('Prefira uma chave aleatória ou o CNPJ.')).toBeVisible()
-    await page.getByLabel('Tipo').selectOption('cpf')
-    await page.getByLabel('Chave', { exact: true }).fill('123')
-    await page.getByRole('button', { name: 'Salvar' }).click()
-    await expect(page.getByText('Confira o CPF.')).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Pagamento' })).toHaveCount(0)
+    for (const tab of await page.getByRole('tab').all()) await tab.click()
+    await expect(page.getByLabel('Chave', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('Chave PIX')).toHaveCount(0)
+    expect(mock.writes).toEqual([])
+  })
+
+  test('a live page with no approved account says it takes no orders yet, and the Dono can go to Pagamento', async ({ page }) => {
+    await mockPortal(page, { published: true })
+    await page.goto('/pagina-da-loja')
+
+    await expect(page.getByText('A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Ir para Pagamento' })).toHaveAttribute('href', '/configuracoes#pagamento')
+  })
+
+  test('the Admin reads the same line without the link', async ({ page }) => {
+    await mockPortal(page, { published: true, role: 'admin' })
+    await page.goto('/pagina-da-loja')
+
+    await expect(page.getByText('A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Ir para Pagamento' })).toHaveCount(0)
+  })
+
+  test('a live page whose account is approved says nothing of the sort', async ({ page }) => {
+    await mockPortal(page, { published: true, approved: true })
+    await page.goto('/pagina-da-loja')
+
+    await expect(page.getByText('No ar', { exact: true })).toBeVisible()
+    await expect(page.getByText('ainda não recebe pedidos')).toHaveCount(0)
+  })
+
+  test('Publicar is allowed without an account, and its confirmation adds that the page takes no orders yet', async ({ page }) => {
+    const mock = await mockPortal(page)
+    await page.goto('/pagina-da-loja')
+
+    await page.getByRole('button', { name: 'Publicar', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Publicar a página da loja?' })
+    await expect(dialog).toContainText('A página ainda não recebe pedidos: falta a conta do Asaas aprovada.')
+    await dialog.getByRole('button', { name: 'Publicar', exact: true }).click()
+
+    await expect(page.getByText('A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.')).toBeVisible()
+    expect(mock.writes.map((write) => write.name)).toEqual(['publish'])
   })
 
   test('Publicar asks first, then the page is No ar and can be taken down', async ({ page }) => {

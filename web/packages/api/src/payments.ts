@@ -11,6 +11,10 @@ export type PaymentAccount = Schemas['PaymentAccount']
 export type PaymentAccountState = Schemas['PaymentAccountState']
 /** InstallmentCost says who pays the card installment cost: the store or the client. */
 export type InstallmentCost = Schemas['InstallmentCost']
+/** AnticipationPayer says who pays the card anticipation ("Taxa de antecipação"): the store or the client (ADR 0048). */
+export type AnticipationPayer = Schemas['AnticipationPayer']
+/** AnticipationEstimate is the cost note by "Antecipação automática do cartão": the monthly rates, where they came from and two worked examples. */
+export type AnticipationEstimate = Schemas['AnticipationEstimate']
 /** OpenPaymentAccountRequest is the Asaas form of "Criar conta no Asaas". */
 export type OpenPaymentAccountRequest = Schemas['OpenPaymentAccountRequest']
 /** PaymentOpenItem is one kind of open thing, with its count, that keeps the Asaas account in use. */
@@ -84,6 +88,15 @@ export function refreshPaymentAccount(client: HttpClient): Promise<PaymentAccoun
 /** setPaymentAnticipation calls PUT …/account/anticipation: "Antecipação automática do cartão" on or off. */
 export function setPaymentAnticipation(client: HttpClient, enabled: boolean): Promise<PaymentAccount> {
   return client.put<PaymentAccount>(`${admin}/payments/account/anticipation`, { enabled })
+}
+
+/**
+ * setPaymentAnticipationPayer calls PUT …/account/anticipation-payer ("Taxa de
+ * antecipação", owner, ADR 0048). `idempotencyKey` is made once per user
+ * action. The choice is kept while anticipation is off.
+ */
+export function setPaymentAnticipationPayer(client: HttpClient, payer: AnticipationPayer, idempotencyKey: string): Promise<PaymentAccount> {
+  return client.put<PaymentAccount>(`${admin}/payments/account/anticipation-payer`, { payer }, { headers: idempotencyHeaders(idempotencyKey) })
 }
 
 /** setPaymentInstallmentCost calls PUT …/account/installment-cost: "Juros do parcelamento". */

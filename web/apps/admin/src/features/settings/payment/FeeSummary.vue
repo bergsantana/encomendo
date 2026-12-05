@@ -9,7 +9,7 @@ import type { MonthFeeList } from '@encomendo/api'
 import { BaseButton, PageSection } from '@encomendo/ui'
 import { computed, ref } from 'vue'
 
-import { formatMoney, formatMonth } from '../../../format'
+import { formatFeeRate, formatMoney, formatMonth } from '../../../format'
 
 type Month = MonthFeeList['items'][number]
 
@@ -20,6 +20,8 @@ const props = defineProps<{
   months: readonly Month[] | null
   monthsError: string | null
   currency: string
+  /** feeBasisPoints is the store's Taxa do Encomendo, for "{taxa} de cada pagamento online" (ADR 0048). */
+  feeBasisPoints: number
 }>()
 
 const emit = defineEmits<{ openMonths: [] }>()
@@ -46,7 +48,7 @@ function toggle(): void {
         Este mês: {{ total }} em {{ count === 1 ? '1 pagamento' : `${count} pagamentos` }}.
       </p>
       <p class="hint">
-        1% de cada pagamento online, já descontado no Asaas.
+        {{ formatFeeRate(feeBasisPoints) }} de cada pagamento online, já descontado no Asaas. Pagamentos registrados à mão, só em pedidos feitos pela equipe, não pagam a taxa.
       </p>
       <BaseButton
         variant="quiet"

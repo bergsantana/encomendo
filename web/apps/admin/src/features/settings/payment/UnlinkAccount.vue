@@ -66,8 +66,7 @@ watch(
         <p>O Encomendo deixa de usar a conta do Asaas desta loja. A conta continua existindo no Asaas, com o saldo da loja: os saques e extratos seguem pelo app ou site do Asaas.</p>
         <p>A partir de agora:</p>
         <ul>
-          <li>Pix e cartão saem da página da loja, que volta a mostrar a chave PIX de Página da loja.</li>
-          <li>"Pagar ao fazer o pedido" fica pausado.</li>
+          <li>A página da loja continua no ar, mas deixa de receber pedidos.</li>
           <li>Não é possível criar cobranças nem devolver pagamentos pelo Encomendo. Devoluções e contestações feitas no Asaas depois disso não aparecem no Encomendo.</li>
           <li>As cobranças e os pagamentos já feitos continuam nos pedidos.</li>
           <li>O Asaas pode avisar por e-mail que deixou de enviar avisos ao Encomendo.</li>
@@ -119,7 +118,7 @@ watch(
             </li>
           </ul>
           <p class="muted">
-            Cancele as cobranças abertas no pedido, ou espere o cliente pagar. Pedidos aguardando pagamento são cancelados sozinhos em até 24 horas.
+            Cancele as cobranças abertas no pedido, ou espere o cliente pagar. Pedidos aguardando pagamento são cancelados sozinhos em até 24 horas. Pedidos da loja com saldo a receber: cobre o saldo pelo Asaas ou cancele o pedido.
           </p>
         </template>
         <div class="buttons enc-sheet-actions">
