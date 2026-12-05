@@ -29,6 +29,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
+	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appclientarea "github.com/bergsantana/encomendo/backend/internal/app/clientarea"
@@ -148,7 +149,11 @@ type services struct {
 	ads *appads.Service
 	// leads is Interessados and the privacy notice (ADR 0043, phase 3); nil
 	// unless META_ENABLED is on.
-	leads      *appleads.Service
+	leads *appleads.Service
+	// campaigns is Campanhas de WhatsApp (ADR 0043, phase 5); nil unless
+	// META_ENABLED is on, and its routes are served only with
+	// META_WHATSAPP_CONFIG_ID too.
+	campaigns  *appcampaigns.Service
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -415,16 +420,14 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	suppliers, catalog := buildCatalog(photos, base, tenancySvc)
-	customers, leads, err := buildCustomersAndLeads(cfg, base, users, tenancySvc)
+	portal := buildPortal(base, tenancySvc, catalog, workflows, photos)
+	meta, err := buildMetaSide(cfg, log, base, w, campaignsContexts{users: users, tenancy: tenancySvc, catalog: catalog, portal: portal})
 	if err != nil {
 		return services{}, err
 	}
-	measuring, err := appads.NewMeasuring(postgres.NewMeasuringReads(), postgres.NewConversionQueue(), base.cache, tx, clock)
-	if err != nil {
-		return services{}, err
-	}
+	customers, leads, campaigns, measuring := meta.customers, meta.leads, meta.campaigns, meta.measuring
 	oc := orderContexts{tenancy: tenancySvc, catalog: catalog, customers: customers, workflows: workflows, leads: orderLeads(leads),
-		measuring: orderMeasuring(cfg, measuring)}
+		measuring: orderMeasuring(cfg, measuring), news: orderNews(campaigns)}
 	shippingSide, side, err := buildShippingAndOrders(cfg, log, base, w, l, users, oc)
 	if err != nil {
 		return services{}, err
@@ -436,7 +439,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 	}
 	store, err := buildStore(cfg, base, storeContexts{
 		tenancy: tenancySvc, catalog: catalog, workflows: workflows, orders: orders, stock: inventory, photos: photos,
-		mail: w.mail, limits: l, log: log, measuring: pageMeasuring(cfg, measuring),
+		mail: w.mail, limits: l, log: log, measuring: pageMeasuring(cfg, measuring), portal: portal, news: pageNews(campaigns),
 	})
 	if err != nil {
 		return services{}, err
@@ -448,7 +451,7 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		return services{}, err
 	}
 	return services{
-		ads: ads, leads: leads, identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
+		ads: ads, leads: leads, campaigns: campaigns, identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
 		charge: store.charge, shipping: shippingSide.service, names: shippingSide.names,
@@ -502,6 +505,10 @@ type storeContexts struct {
 	log       *slog.Logger
 	// measuring is nil with META_ENABLED off (ADR 0043, phase 4).
 	measuring appstorefront.AdMeasuring
+	// portal is built before the campaigns context, which reads it.
+	portal *apportal.Service
+	// news is nil without the campaigns context (ADR 0043, phase 5).
+	news appstorefront.NewsAsking
 }
 
 // storeSide is the portal, the store page and Minhas encomendas, and online
@@ -528,11 +535,7 @@ func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, 
 	if err != nil {
 		return storeSide{}, err
 	}
-	portal := apportal.NewService(apportal.Deps{
-		Repo: postgres.NewStorefronts(), Catalog: inproc.NewPortalCatalog(c.catalog), Tenancy: inproc.NewPortalTenancy(c.tenancy),
-		Workflows: inproc.NewPortalWorkflows(c.workflows), Photos: storage.NewPortalStore(c.photos),
-		Cache: base.cache, Tx: base.tx, Clock: base.clock, IDs: base.ids, Events: postgres.NewOutbox(),
-	})
+	portal := c.portal
 	confirmations, err := redis.NewConfirmationLimiter(c.limits.limiter, c.limits.pseudonyms)
 	if err != nil {
 		return storeSide{}, err
@@ -541,11 +544,21 @@ func buildStore(cfg config.Config, base basePorts, c storeContexts) (storeSide, 
 		Pages: inproc.NewStorefrontPages(portal), Catalog: inproc.NewStorefrontCatalog(c.catalog),
 		Orders: inproc.NewStorefrontOrders(c.orders.Storefront()), Store: c.tenancy, Confirmations: c.mail,
 		Links: notify.NewWhatsAppLinks(), Limiter: confirmations, Payments: onlinePayments(charges != nil, base), BaseDomain: cfg.Origins.BaseDomain,
-		Measuring: c.measuring,
+		Measuring: c.measuring, News: c.news,
 	})
 	return storeSide{
 		portal: portal, storefront: store, clientarea: appclientarea.NewService(inproc.NewClientAreaOrders(c.orders)), charge: charges,
 	}, nil
+}
+
+// buildPortal wires Página da loja's settings. It is built early: the store
+// page and the campaigns context read it, and it reads neither.
+func buildPortal(base basePorts, tenancySvc *apptenancy.Service, catalog *appcatalog.Service, workflows *appworkflow.Service, photos *storage.S3) *apportal.Service {
+	return apportal.NewService(apportal.Deps{
+		Repo: postgres.NewStorefronts(), Catalog: inproc.NewPortalCatalog(catalog), Tenancy: inproc.NewPortalTenancy(tenancySvc),
+		Workflows: inproc.NewPortalWorkflows(workflows), Photos: storage.NewPortalStore(photos),
+		Cache: base.cache, Tx: base.tx, Clock: base.clock, IDs: base.ids, Events: postgres.NewOutbox(),
+	})
 }
 
 // buildIdentity builds staff sign-in and client sign-in on the same ports.
@@ -622,6 +635,9 @@ type orderContexts struct {
 	// measuring answers whether the store measures its Meta ads, nil with
 	// META_ENABLED off (ADR 0043, phase 4).
 	measuring apporder.AdMeasuring
+	// news opens the aceite of a checked Finalizar box, nil without the
+	// campaigns context (ADR 0043, phase 5).
+	news apporder.News
 }
 
 // orderMeasuring is the order's port to app/ads' measuring, nil (an untyped
@@ -656,6 +672,7 @@ func buildOrders(storeTemplate string, base basePorts, c orderContexts) (*appord
 		Store: inproc.NewOrderStore(c.tenancy), Stock: inproc.NewStockReserver(c.stock), Shipping: c.shipping, Tracking: tracking, WhatsApp: notify.NewWhatsAppLinks(),
 		Idempotency: postgres.NewIdempotency(), Secrets: base.secrets, Tx: base.tx, Events: postgres.NewOutbox(),
 		Clock: base.clock, IDs: base.ids, Leads: c.leads, Measuring: c.measuring, Measurements: postgres.NewMeasurements(),
+		News: c.news,
 	})
 }
 

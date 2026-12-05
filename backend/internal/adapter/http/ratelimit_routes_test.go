@@ -162,7 +162,7 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 		t.Fatal(err)
 	}
 	h := Handlers{
-		MetaCallback: metaCallback, Ads: &handler.Ads{}, Leads: &handler.Leads{}, MetaWebhook: metaWebhook,
+		MetaCallback: metaCallback, Ads: &handler.Ads{}, Leads: &handler.Leads{}, MetaWebhook: metaWebhook, Campaigns: &handler.Campaigns{},
 		StorePrivacy: &handler.StorePrivacy{},
 		AsaasWebhook: webhook, MelhorEnvioWebhook: meWebhook, MelhorEnvioCallback: meCallback, Shipping: &handler.Shipping{},
 		Health: handler.NewHealth(log, time.Second), Auth: &handler.Auth{}, ClientAuth: clientAuth, Me: &handler.Me{},

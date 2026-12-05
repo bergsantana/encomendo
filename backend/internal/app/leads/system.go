@@ -165,6 +165,9 @@ func (s *Service) takeForm(ctx context.Context, f leads.Form) error {
 		if err := s.d.Leads.Insert(ctx, l); err != nil {
 			return err
 		}
+		if err := s.openNews(ctx, f, phone, l.ID()); err != nil {
+			return err
+		}
 		return s.d.Publisher.Publish(ctx, LeadArrived{Lead: l.ID(), Ad: f.AdID})
 	}
 	back, err := l.JoinForm(f, now)
@@ -174,10 +177,30 @@ func (s *Service) takeForm(ctx context.Context, f leads.Form) error {
 	if err := s.d.Leads.Update(ctx, l); err != nil {
 		return err
 	}
+	if err := s.openNews(ctx, f, phone, l.ID()); err != nil {
+		return err
+	}
 	if !back {
 		return nil
 	}
 	return s.d.Publisher.Publish(ctx, LeadArrived{Lead: l.ID(), Ad: f.AdID, CameBack: true})
+}
+
+// openNews opens the lead_form aceite de novidades of a form whose opt-in
+// answer was yes, at Meta's time of the form (ADR 0043, phase 5), when the
+// campaigns context is wired. A no, or no question, changes nothing.
+func (s *Service) openNews(ctx context.Context, f leads.Form, phone string, lead shared.ID) error {
+	if s.d.News == nil || f.OptIn == nil || !*f.OptIn {
+		return nil
+	}
+	at := f.At
+	if at.IsZero() || at.After(s.d.Clock.Now()) {
+		at = s.d.Clock.Now()
+	}
+	if err := s.d.News.OpenFromLeadForm(ctx, phone, lead, at); err != nil {
+		return fmt.Errorf("open the aceite de novidades: %w", err)
+	}
+	return nil
 }
 
 // appTenant is the store of the system scope; RequireSystem checked it.
@@ -253,11 +276,15 @@ func (s *Service) AnonymizeDue(ctx context.Context) (int64, error) {
 			return fmt.Errorf("list the leads to erase: %w", err)
 		}
 		for _, l := range due {
+			phone := l.Phone()
 			if !l.DueForErasure(now) || !l.Anonymize(shared.UserID{}, now) {
 				continue
 			}
 			if err := s.d.Leads.Update(ctx, l); err != nil {
 				return fmt.Errorf("erase lead %s: %w", l.ID(), err)
+			}
+			if err := s.closeNews(ctx, phone, shared.UserID{}); err != nil {
+				return err
 			}
 			n++
 		}

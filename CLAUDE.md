@@ -38,7 +38,7 @@ These summarize `docs/architecture.md` section 2. Read it for the full list.
 5. **Every feature ships with tests**, at the levels in `backend/CLAUDE.md`. Every bug fix starts with a failing test that reproduces it.
 6. **Management on every device:** a management feature is done when its web admin screen works at desktop and phone sizes, and the Android shell opens it (ADR 0029). There is no second implementation. Don't add features to the frozen `mobile/` app. The store page and client area are web only. Don't add iOS targets, files or CI jobs.
 7. **Clients never see internal data.** Store page, tracking and client area responses never contain suppliers, costs, margins or "Pode atrasar".
-8. **WhatsApp through `wa.me` links only.** No paid WhatsApp API.
+8. **WhatsApp through `wa.me` links only, except marketing campaigns (ADR 0043), which use Meta's Marketing Messages API on the store's own WhatsApp account.** No other message is sent through a paid API.
 9. **Rules hang on phases, names come from data.** Each store picks its own status list. Code branches on the order's `workflow.Phase`, never on a status key or label. Niche words come from the template.
 
 If a rule blocks you, stop and explain the trade-off. Never weaken a rule to get green: no skipped tests, no lowered coverage gate, no `//nolint` or `eslint-disable` without a comment saying why.
@@ -151,6 +151,8 @@ The full table is in `docs/architecture.md` section 4.2. The names you will use 
 | Orçamento por dia, Região, Duração; Resultados (Gasto, Alcance, Cliques, Conversas, Contatos) | `ads.Budget`, `ads.Area`, `ads.Schedule`; `ads.Results`; `ads:manage` (owner, admin) changes ads, `ads:read` reads them (ADR 0043) |
 | Interessados; Novo / Em conversa / Virou pedido / Perdido | the `leads` context; `leads.Lead`, `leads.Status` `new` / `talking` / `converted` / `lost`, from Meta's Lead Ads forms (ADR 0043) |
 | Campanhas de WhatsApp; modelo de mensagem; aceite de novidades, "Parar" | the `campaigns` context; `campaigns.Campaign`, `campaigns.Template`, `campaigns.Consent`; sent through Meta's Marketing Messages API, the one exception to rule 8 (ADR 0043) |
+| Conectar o WhatsApp; Nome exibido, Qualidade, Limite de envio | `campaigns.WhatsAppAccount`: the store's own WhatsApp Business account and number from Meta's Embedded Signup, token sealed with `META_TOKEN_KEYS`; `ads:connect` (owner only) (ADR 0043) |
+| Novidades pelo WhatsApp; Marcar que quer receber / Parar de enviar | an open `campaigns.Consent` per store and WhatsApp number, source `finalizar` / `staff` / `lead_form`, closed by `reply_stop` / `staff` / `whatsapp_stop` / `erased`; staff change it with `order:write` (ADR 0043) |
 | Aviso de medição (Aceitar / Recusar) | the store page's consent for the Conversions API; `ads.Conversion` events are sent only with it; no Meta Pixel script (ADR 0043) |
 
 For a term that isn't listed, don't invent a context or a name on your own. Ask, record the decision as an ADR, and add the term here.

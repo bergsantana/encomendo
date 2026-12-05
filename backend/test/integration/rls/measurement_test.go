@@ -79,6 +79,10 @@ func TestMeasurementPolicies(t *testing.T) {
 	want := []string{
 		"ad_conversions INSERT encomendo_app: ((tenant_id = current_tenant_id()) AND current_is_store() AND " +
 			"store_order_is_new(order_id) AND (kind = 'purchase'::text) AND (sent_at IS NULL) AND (dropped_at IS NULL))",
+		// 0039: the finalizar aceite (TestConsents_StorePagePlacesItsOwnOrdersOnly).
+		"consents INSERT encomendo_app: ((tenant_id = current_tenant_id()) AND current_is_store() AND " +
+			"store_order_is_new(order_id) AND (source = 'finalizar'::text) AND (given_by IS NULL) AND (lead_id IS NULL) AND " +
+			"(closed_at IS NULL) AND (close_source IS NULL) AND (closed_by IS NULL))",
 		"order_ad_sources INSERT encomendo_app: ((tenant_id = current_tenant_id()) AND current_is_store() AND " +
 			"store_order_is_new(order_id) AND (via = 'store_page'::text) AND (stopped_at IS NULL) AND (stopped_by IS NULL))",
 	}

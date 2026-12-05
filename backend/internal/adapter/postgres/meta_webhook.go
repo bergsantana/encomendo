@@ -81,7 +81,8 @@ var _ appleads.Events = (*LeadEvents)(nil)
 // NewLeadEvents returns the worker's side of the inbox.
 func NewLeadEvents() *LeadEvents { return &LeadEvents{} }
 
-// Pending implements appleads.Events: oldest first.
+// Pending implements appleads.Events: oldest first, leadgen events only
+// (the WhatsApp events are WhatsAppEvents').
 func (*LeadEvents) Pending(ctx context.Context, limit int) ([]appleads.Event, error) {
 	db, tenant, err := metaScope(ctx)
 	if err != nil {
@@ -95,7 +96,7 @@ func (*LeadEvents) Pending(ctx context.Context, limit int) ([]appleads.Event, er
 		ReceivedAt time.Time `gorm:"column:received_at"`
 	}
 	err = db.Table("meta_events").Select("id, leadgen_id, form_id, meta_ad_id, received_at").
-		Where("tenant_id = ? AND state = 'pending'", tenant.String()).Order("received_at, id").Limit(limit).Find(&rows).Error
+		Where("tenant_id = ? AND state = 'pending' AND kind = 'leadgen'", tenant.String()).Order("received_at, id").Limit(limit).Find(&rows).Error
 	if err != nil {
 		return nil, wrap("read the pending lead events", err)
 	}
@@ -121,7 +122,7 @@ func (*LeadEvents) Done(ctx context.Context, id shared.ID, outcome appleads.Even
 	if outcome != appleads.EventApplied && outcome != appleads.EventFailed {
 		return fmt.Errorf("mark a lead event %q: %w", outcome, shared.ErrInvalid)
 	}
-	err = db.Table("meta_events").Where("tenant_id = ? AND id = ? AND state = 'pending'", tenant.String(), id.String()).
+	err = db.Table("meta_events").Where("tenant_id = ? AND id = ? AND state = 'pending' AND kind = 'leadgen'", tenant.String(), id.String()).
 		Updates(map[string]any{"state": string(outcome), "done_at": now.UTC()}).Error
 	return wrap("mark the lead event", err)
 }

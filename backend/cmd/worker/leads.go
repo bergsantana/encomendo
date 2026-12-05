@@ -43,11 +43,11 @@ func (noLeadNames) Members(context.Context, []shared.UserID) (map[shared.UserID]
 // switch went off must still be erased on time (ADR 0043, the retention the
 // privacy notice promises). forms is nil with Meta off: then no event is
 // applied, and the events wait.
-func buildLeads(p workerPorts, forms appleads.Forms) (*appleads.Service, error) {
+func buildLeads(p workerPorts, forms appleads.Forms, news appleads.News) (*appleads.Service, error) {
 	d := appleads.Deps{
 		Leads: postgres.NewLeads(p.ids), Refs: postgres.NewLeadRefs(), Customers: noLeadCustomers{}, Names: noLeadNames{},
 		WhatsApp: notify.NewWhatsAppLinks(), Store: inproc.NewLeadStore(p.defaults), Publisher: postgres.NewOutbox(),
-		Cache: p.cache, Tx: p.tx, Clock: p.clock, IDs: p.ids,
+		Cache: p.cache, Tx: p.tx, Clock: p.clock, IDs: p.ids, News: news,
 	}
 	if forms != nil {
 		d.Forms, d.Events = forms, postgres.NewLeadEvents()

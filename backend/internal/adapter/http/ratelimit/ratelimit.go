@@ -176,6 +176,11 @@ var (
 // Envio one, a browser navigation a person makes once.
 var MetaCallbackByIP = Rule{Name: "meta-callback", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
 
+// WhatsAppSignupByIP is "Conectar o WhatsApp" (ADR 0043, phase 5): its
+// start and its completion, which a person makes once, like the Meta login's
+// callback. It counts every request, before authn.
+var WhatsAppSignupByIP = Rule{Name: "whatsapp-signup", Kind: KindIP, Limit: 30, Window: 10 * time.Minute}
+
 // MetaWebhookByIP is Meta's webhook (ADR 0043, phase 3), counted before the
 // body is read and high for the reason WebhookByIP is: Meta's deliveries
 // come from a few addresses and batch up to 1000 changes.
@@ -204,6 +209,7 @@ func Rules() []Rule {
 		APIByIP, SwitchTenantByIP, HealthByIP, AdminReadByUser, AdminWriteByUser, MeReadByClient, MeWriteByClient, StorePhotoByIP,
 		WebhookByIP, WebhookByRef,
 		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP, MetaCallbackByIP, MetaWebhookByIP,
+		WhatsAppSignupByIP,
 	}
 }
 

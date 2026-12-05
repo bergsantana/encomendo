@@ -679,6 +679,95 @@ describe('Finalizar', () => {
 
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido'))
   })
+
+  describe('"Quero receber novidades da loja pelo WhatsApp" (ADR 0043, phase 5)', () => {
+    const box = 'Quero receber novidades da loja pelo WhatsApp'
+
+    /** openAsking opens Finalizar of a store that sends campaigns from its own WhatsApp. */
+    async function openAsking(asks = true) {
+      saveCart([mirrorEntry])
+      serveStore(server, { quote: priceOf, page: storePage(asks ? { asksWhatsappNews: true } : {}) })
+      const opened = await openStore('/finalizar')
+      await waitFor(() => expect(say(opened.wrapper)).toContain('Sinal para confirmar'))
+      return opened
+    }
+
+    async function fillAndPlace(wrapper: Awaited<ReturnType<typeof openStore>>['wrapper']) {
+      await field(wrapper, 'Nome').setValue('Ana Souza')
+      await field(wrapper, 'WhatsApp').setValue('(92) 99123-4567')
+      await typeDocument(wrapper, '52998224725')
+      await button(wrapper, 'Fazer pedido').trigger('click')
+    }
+
+    it('shows no box while the page does not ask', async () => {
+      const { wrapper } = await openAsking(false)
+
+      expect(say(wrapper)).not.toContain(box)
+      expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    })
+
+    it('shows the box unchecked, in the words of the privacy notice, under "Seus dados" with a hint that names the store', async () => {
+      const { wrapper } = await openAsking()
+
+      const label = wrapper.findAll('label').find((one) => one.text() === box)
+      expect(label).toBeDefined()
+      const checkbox = label?.get('input[type="checkbox"]')
+      expect((checkbox?.element as HTMLInputElement).checked).toBe(false)
+      const hint = 'Alta RPM envia ofertas e novidades pelo WhatsApp. Para parar, é só responder Parar.'
+      expect(say(wrapper)).toContain(hint)
+      expect(checkbox?.attributes('aria-describedby')).toBe(wrapper.findAll('p').find((one) => one.text() === hint)?.attributes('id'))
+      expect(wrapper.findAll('fieldset').find((one) => one.get('legend').text() === 'Seus dados')?.text()).toContain(box)
+    })
+
+    it('sends `whatsappNews: true` only when the client checks the box', async () => {
+      const { wrapper, router } = await openAsking()
+      const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+      await wrapper.findAll('label').find((one) => one.text() === box)?.get('input').setValue(true)
+
+      await fillAndPlace(wrapper)
+      await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+
+      expect(seen).toHaveLength(1)
+      expect(seen[0]?.body).toMatchObject({ whatsappNews: true })
+    })
+
+    it('sends nothing about it when the box stays unchecked: unchecked is never a stop', async () => {
+      const { wrapper, router } = await openAsking()
+      const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+
+      await fillAndPlace(wrapper)
+      await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+
+      expect(seen[0]?.body).not.toHaveProperty('whatsappNews')
+    })
+
+    it('never sends it for a store that does not ask, and says nothing of it once the order is made', async () => {
+      const { wrapper, router } = await openAsking(false)
+      const seen = serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+
+      await fillAndPlace(wrapper)
+      await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+      await waitFor(() => expect(say(wrapper)).toContain('feito!'))
+
+      expect(seen[0]?.body).not.toHaveProperty('whatsappNews')
+      expect(say(wrapper)).not.toMatch(/novidades|campanha/i)
+    })
+
+    it('asks again, unchecked, for the next order', async () => {
+      const { wrapper, router } = await openAsking()
+      serveOrders(() => HttpResponse.json(placedOrder(), { status: 201 }))
+      await wrapper.findAll('label').find((one) => one.text() === box)?.get('input').setValue(true)
+      await fillAndPlace(wrapper)
+      await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
+
+      saveCart([mirrorEntry])
+      await router.push('/finalizar')
+      await waitFor(() => expect(say(wrapper)).toContain(box))
+
+      const checkbox = wrapper.findAll('label').find((one) => one.text() === box)?.get('input')
+      expect((checkbox?.element as HTMLInputElement).checked).toBe(false)
+    })
+  })
 })
 
 describe('Pedido feito', () => {

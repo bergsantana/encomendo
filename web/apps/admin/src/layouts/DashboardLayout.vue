@@ -72,7 +72,7 @@ const items: MenuItem[] = [
   { label: 'Financeiro', to: { name: 'finance' }, permission: 'finance:read' },
   { label: 'Página da loja', to: { name: 'portal' }, permission: 'portal:write' },
   // Every role reads the ads; the screens hide the buttons from roles without ads:manage. Hidden while Meta is off on the server.
-  { label: 'Anúncios', to: { name: 'ads' }, alsoOn: ['new-ad', 'ad'], permission: 'ads:read', feature: 'ads' },
+  { label: 'Anúncios', to: { name: 'ads' }, alsoOn: ['new-ad', 'ad', 'campaigns', 'new-campaign', 'campaign'], permission: 'ads:read', feature: 'ads' },
   { label: 'Equipe', to: { name: 'members' }, permission: 'members:manage' },
   { label: 'Atividade', to: { name: 'activity' }, permission: 'audit:read' },
   { label: 'Configurações', to: { name: 'settings' }, anyPermission: ['settings:write', 'shipping:fee', 'ads:read'] },

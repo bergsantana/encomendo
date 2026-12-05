@@ -40,6 +40,9 @@ var storeAllowList = map[string]string{
 	// 0038: the measuring of the order the store page is placing, through
 	// store_place only (TestMeasurementPolicies).
 	"order_ad_sources": "i", "ad_conversions": "i",
+	// 0039: the finalizar aceite of the order the store page is placing,
+	// through store_place only (TestConsents_StorePagePlacesItsOwnOrdersOnly).
+	"consents": "i",
 }
 
 // globalReadTables have no RLS: every scope reads them and none writes them
@@ -355,7 +358,7 @@ func TestStoreFnRole(t *testing.T) {
 		"client_order_items v security_barrier=true", "client_order_payments v security_barrier=true",
 		"client_order_shipments v security_barrier=true",
 		"client_orders v security_barrier=true", "client_unlink_own_orders true", "order_amount_open false",
-		"staff_unlink_client true", "store_account_is true", "store_ad_exists true", "store_add_charge_attempt true", "store_attempt_is true",
+		"staff_unlink_client true", "store_account_is true", "store_ad_exists true", "store_add_charge_attempt true", "store_asks_whatsapp_news true", "store_attempt_is true",
 		"store_claim_order true",
 		"store_customer true", "store_customer_document true", "store_first_deposit_status true", "store_measures_ads true", "store_open_charge true", "store_order_by_token true",
 		"store_order_charges true", "store_order_claimed_now true", "store_order_deposit_check true", "store_order_document true",
@@ -434,6 +437,7 @@ func TestSplitPolicies(t *testing.T) {
 		"storefronts.store_fn_read SELECT encomendo_store_fn", "storefronts.tenant_read SELECT public",
 		"tenant_settings.store_fn_client_read SELECT encomendo_store_fn",
 		"tenant_settings.store_fn_read SELECT encomendo_store_fn", "tenants.store_fn_read SELECT encomendo_store_fn",
+		"whatsapp_accounts.store_fn_read SELECT encomendo_store_fn",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("split and store function policies = %v,\nwant %v", got, want)

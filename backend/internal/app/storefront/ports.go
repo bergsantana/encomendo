@@ -134,3 +134,12 @@ type OnlineSettings struct {
 type AdMeasuring interface {
 	Measures(ctx context.Context) (bool, error)
 }
+
+// NewsAsking answers, in a store page scope, whether Finalizar shows the box
+// "Quero receber novidades da loja pelo WhatsApp" (app/campaigns' Asks,
+// cached like the page and dropped on every WhatsApp connection change):
+// campaigns are served and the store's account is connected or
+// needs_reconnect (ADR 0043, phase 5).
+type NewsAsking interface {
+	Asks(ctx context.Context) (bool, error)
+}

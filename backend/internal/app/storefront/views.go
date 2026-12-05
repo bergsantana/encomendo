@@ -29,6 +29,12 @@ type PageView struct {
 	// page of a store whose Meta connection measures. Never more of the
 	// connection (rule 7).
 	MeasuresAds bool
+	// AsksWhatsappNews says Finalizar shows the unchecked box "Quero
+	// receber novidades da loja pelo WhatsApp": a published page while
+	// WhatsApp campaigns are served and the store's account is connected or
+	// needs_reconnect (ADR 0043, phase 5). The only thing of campaigns the
+	// store page receives (rule 7).
+	AsksWhatsappNews bool
 }
 
 // PixView is the store's PIX key as the client sees it after an order and

@@ -512,12 +512,15 @@ func TestAuditTriggers_OnlyOnTheListedTables(t *testing.T) {
 	// ads, not their results by day. 0036 adds the ads settings and 0037 the
 	// leads, never their name, WhatsApp or e-mail, nor their entries or the
 	// webhook inbox. 0038 adds the orders' ad sources, never their click id,
-	// not the queued conversions (they hold the user agent and IP).
+	// not the queued conversions (they hold the user agent and IP). 0039
+	// adds the WhatsApp account (never its token), the aceites (never their
+	// phone), the templates and the campaigns, not their recipients.
 	want := []string{
-		"ads", "ads_settings", "attributes", "categories", "charges", "customer_addresses", "customers", "invitations", "item_costs", "items", "kits", "leads",
-		"memberships", "meta_connections", "order_ad_sources", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
+		"ads", "ads_settings", "attributes", "campaigns", "categories", "charges", "consents", "customer_addresses", "customers",
+		"invitations", "item_costs", "items", "kits", "leads", "memberships", "message_templates", "meta_connections", "order_ad_sources", "order_items", "order_lines", "orders", "payment_accounts", "payments", "production_jobs", "production_stages",
 		"purchase_line_costs", "purchase_lines", "shipments", "shipping_connections", "shipping_rules", "shipping_settings",
 		"stock_items", "stock_movements", "storefronts", "supplier_items", "supplier_orders", "suppliers", "tenant_settings",
+		"whatsapp_accounts",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("audited tables = %v, want %v", got, want)

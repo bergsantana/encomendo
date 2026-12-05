@@ -75,6 +75,9 @@ type StoreOrderRequest struct {
 	Website          string                `json:"website"`
 	// Measurement comes only with "Aceitar" (ADR 0043, phase 4).
 	Measurement *StoreMeasurementRequest `json:"measurement"`
+	// WhatsappNews is the checked box "Quero receber novidades da loja pelo
+	// WhatsApp" (ADR 0043, phase 5); false or absent changes nothing.
+	WhatsappNews bool `json:"whatsappNews"`
 }
 
 // Phone returns the WhatsApp number typed, for the per-phone limit.
@@ -120,6 +123,7 @@ func (r StoreOrderRequest) Input(key appshared.IdempotencyKey) (apporder.StorePl
 	}
 	in.Expected = expectedInput(&f, r.Expected)
 	in.Measurement = r.Measurement.input(&f)
+	in.WhatsappNews = r.WhatsappNews
 	return in, f.err()
 }
 

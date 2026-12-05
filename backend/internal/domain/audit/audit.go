@@ -127,6 +127,12 @@ const (
 	SubjectAd               SubjectKind = "ad"
 	// SubjectLead is an Interessado (ADR 0043, phase 3).
 	SubjectLead SubjectKind = "lead"
+	// SubjectMessageTemplate is a modelo de mensagem, SubjectCampaign a
+	// Campanha de WhatsApp and SubjectNewsConsent an aceite de novidades,
+	// which never names its number (ADR 0043, phase 5).
+	SubjectMessageTemplate SubjectKind = "message_template"
+	SubjectCampaign        SubjectKind = "campaign"
+	SubjectNewsConsent     SubjectKind = "news_consent"
 )
 
 // Row is one audit_log row as the repository reads it. Old is absent on an

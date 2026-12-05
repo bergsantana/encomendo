@@ -153,3 +153,76 @@ describe('the Anúncios switch', () => {
     session.$dispose()
   })
 })
+
+describe('the WhatsApp campaigns switch', () => {
+  const settingsAnswer = () => http.get('*/api/v1/admin/settings', () => HttpResponse.json(settingsUsing(encomendaMontagem)))
+  const connection = http.get('*/api/v1/admin/ads/meta/connection', () => HttpResponse.json({ state: 'none' }))
+  const account = (answer: () => Response) => http.get('*/api/v1/admin/campaigns/whatsapp/account', answer)
+  const signIn = () => {
+    const session = useSessionStore()
+    session.start(authSession({ permissions: ['ads:read'], memberships: [{ tenant: altaRpm, role: 'staff', status: 'active' }] }))
+    return session
+  }
+  const refusal = (status: number) => () => HttpResponse.json({ status, code: 'x', title: 'Erro' }, { status, headers: { 'Content-Type': 'application/problem+json' } })
+
+  it('is off until read, and on once the server answers the WhatsApp account', async () => {
+    const session = signIn()
+    server.use(settingsAnswer(), connection, account(() => HttpResponse.json({ state: 'none', costPerMessage: { cents: 32, currency: 'BRL' } })))
+    const features = useStoreFeaturesStore()
+    expect(features.campaignsEnabled).toBe(false)
+
+    await features.load()
+
+    expect(features.campaignsEnabled).toBe(true)
+    session.$dispose()
+  })
+
+  it('stays off when the server has them off (404) or the read fails', async () => {
+    const session = signIn()
+    server.use(settingsAnswer(), connection, account(refusal(404)))
+    const features = useStoreFeaturesStore()
+
+    await features.load()
+    expect(features.campaignsEnabled).toBe(false)
+
+    server.use(account(refusal(503)))
+    await features.load()
+    expect(features.campaignsEnabled).toBe(false)
+    session.$dispose()
+  })
+
+  it('is not asked while Meta itself is off', async () => {
+    const session = signIn()
+    let asked = 0
+    server.use(
+      settingsAnswer(),
+      http.get('*/api/v1/admin/ads/meta/connection', refusal(404)),
+      account(() => {
+        asked += 1
+        return HttpResponse.json({ state: 'none' })
+      }),
+    )
+    const features = useStoreFeaturesStore()
+
+    await features.load()
+
+    expect(asked).toBe(0)
+    expect(features.campaignsEnabled).toBe(false)
+    session.$dispose()
+  })
+
+  it('goes off once a call says so, and with Meta', async () => {
+    const session = signIn()
+    server.use(settingsAnswer(), connection, account(() => HttpResponse.json({ state: 'none', costPerMessage: { cents: 32, currency: 'BRL' } })))
+    const features = useStoreFeaturesStore()
+    await features.load()
+
+    features.campaignsTurnedOff()
+    expect(features.campaignsEnabled).toBe(false)
+
+    await features.load()
+    features.adsTurnedOff()
+    expect(features.campaignsEnabled).toBe(false)
+    session.$dispose()
+  })
+})

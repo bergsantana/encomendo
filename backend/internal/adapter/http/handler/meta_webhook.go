@@ -9,6 +9,7 @@ import (
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
+	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
@@ -23,7 +24,8 @@ const maxChallenge = 200
 // HeaderMetaSignature is the header Meta signs the raw body in.
 const HeaderMetaSignature = "X-Hub-Signature-256"
 
-// MetaWebhookDeps is what the webhook needs, all required.
+// MetaWebhookDeps is what the webhook needs, all required but the two
+// WhatsApp fields, which are both set or both nil.
 type MetaWebhookDeps struct {
 	Inbox appleads.WebhookInbox
 	// Verify reports whether signature is the X-Hub-Signature-256 of body
@@ -32,6 +34,12 @@ type MetaWebhookDeps struct {
 	// Parse reads the leadgen changes from the body (adapter/meta.ParseWebhook);
 	// a body that is no Meta notification matches shared.ErrInvalid.
 	Parse func(body []byte) ([]appleads.Change, error)
+	// WhatsAppInbox stores the stores' WhatsApp changes, and ParseWhatsApp
+	// reads them from the body (adapter/meta.ParseWhatsAppWebhook), while
+	// WhatsApp campaigns are served (ADR 0043, phase 5). Both nil
+	// otherwise: then a WhatsApp change is answered 200 and dropped.
+	WhatsAppInbox appcampaigns.WebhookInbox
+	ParseWhatsApp func(body []byte) ([]appcampaigns.Change, error)
 	// VerifyToken is META_WEBHOOK_VERIFY_TOKEN, typed in the Meta app.
 	VerifyToken string
 	Limiter     ratelimit.Limiter
@@ -44,7 +52,11 @@ type MetaWebhookDeps struct {
 // session and on no store host, as Meta calls it. GET answers Meta's check
 // of the address; POST stores each leadgen change in the inbox of the store
 // whose connected Page it names, ids only, and answers before any call to
-// Meta: the worker reads the lead back with the store's own token.
+// Meta: the worker reads the lead back with the store's own token. While
+// WhatsApp campaigns are served it also stores each WhatsApp change for the
+// store whose account it names (phase 5): statuses and template reviews by
+// Meta's ids, and a stop with its sender's number; any other incoming
+// message is never read.
 //
 // Answers carry no body, so a caller learns nothing it did not send: 200
 // for a change stored, a repeat, one nobody acts on, or a Page of no store;
@@ -61,6 +73,9 @@ func NewMetaWebhook(d MetaWebhookDeps) (*MetaWebhook, error) {
 	if d.Inbox == nil || d.Verify == nil || d.Parse == nil || d.VerifyToken == "" || d.Limiter == nil || d.Log == nil ||
 		d.Pseudonyms.IsZero() {
 		return nil, errors.New("handler: the Meta webhook needs an inbox, a verifier, a parser, a verify token, a limiter, pseudonyms and a logger")
+	}
+	if (d.WhatsAppInbox == nil) != (d.ParseWhatsApp == nil) {
+		return nil, errors.New("handler: the Meta webhook's WhatsApp inbox and parser are both set or both nil")
 	}
 	return &MetaWebhook{d: d}, nil
 }
@@ -138,7 +153,42 @@ func (h *MetaWebhook) Receive(w http.ResponseWriter, r *http.Request) {
 		answerBare(w, http.StatusBadRequest)
 		return
 	}
-	answerBare(w, h.store(r, changes))
+	status := h.store(r, changes)
+	if status == http.StatusOK && h.d.WhatsAppInbox != nil {
+		status = h.storeWhatsApp(r, body)
+	}
+	answerBare(w, status)
+}
+
+// storeWhatsApp offers each WhatsApp change of body to its inbox, as store
+// does the leadgen ones: one per store found by the WhatsApp account, a
+// refused one dropped, any other failure 500 so Meta delivers again. The log
+// holds counts only, never a number.
+func (h *MetaWebhook) storeWhatsApp(r *http.Request, body []byte) int {
+	changes, err := h.d.ParseWhatsApp(body)
+	if err != nil {
+		return http.StatusBadRequest
+	}
+	if len(changes) == 0 {
+		return http.StatusOK
+	}
+	counts := map[appcampaigns.WebhookOutcome]int{}
+	for _, c := range changes {
+		out, err := h.d.WhatsAppInbox.Store(r.Context(), c)
+		switch {
+		case errors.Is(err, shared.ErrInvalid):
+			counts["refused"]++
+		case err != nil:
+			h.d.Log.ErrorContext(r.Context(), "meta webhook: store the WhatsApp change", "err", err)
+			return http.StatusInternalServerError
+		default:
+			counts[out]++
+		}
+	}
+	h.d.Log.InfoContext(r.Context(), "meta webhook whatsapp", "changes", len(changes),
+		"stored", counts[appcampaigns.WebhookStored], "duplicate", counts[appcampaigns.WebhookDuplicate],
+		"unknown_account", counts[appcampaigns.WebhookUnknown], "refused", counts["refused"])
+	return http.StatusOK
 }
 
 // store offers each change to the inbox: a change the function refuses is

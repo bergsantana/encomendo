@@ -144,19 +144,116 @@ The contract is written: `docs/api/openapi.yaml` (`measuresAds` and `privacyNoti
 
 ## Phase 5: Campanhas de WhatsApp (amends rule 8)
 
-19. **O, CLAUDE.md rule 8 amendment** (ADR 0043).
-    - Migration: `whatsapp_accounts`, `consents`, `message_templates`, `campaigns`, `campaign_recipients`, with RLS.
-    - Consent columns are append-only with their source.
-20. **O, connecting WhatsApp:** Embedded Signup v4 for a Tech Provider (coexistence when available); the token sealed; webhooks for message statuses, template statuses and "Parar".
-21. **S, consent:**
-    - the Finalizar checkbox "Quero receber novidades da loja pelo WhatsApp" (unchecked; store page);
-    - the same in Clientes for staff;
-    - the lead form's opt-in question.
-22. **S, templates:** the editor (`{{1}}` = first name, optional button to the store page), creation at Meta, and the review states.
+The contract is written: `docs/api/openapi.yaml`, tag `campaigns`:
+- the WhatsApp account: `startWhatsAppSignup`, `completeWhatsAppSignup`, `getWhatsAppAccount`, `disconnectWhatsApp`;
+- templates: `listMessageTemplates`, `createMessageTemplate`, `deleteMessageTemplate`;
+- campaigns: `listCampaigns`, `createCampaign`, `previewCampaignAudience`, `getCampaign`, `updateCampaign`, `deleteCampaignDraft`, `sendCampaign`, `cancelCampaign`;
+- the aceites: `getCustomerNewsConsent`, `setCustomerNewsConsent`, `getLeadNewsConsent`, `setLeadNewsConsent`.
+
+It also adds `asksWhatsappNews` on `StorePage`, `whatsappNews` on `StoreOrderRequest`, the WhatsApp changes of `receiveMetaWebhook` and six problem codes. Each new operation is marked `x-unserved` with the step below that serves it; the new fields of served operations are listed as not served yet in the contract's "Operations not served yet". Each step removes its marks and its entries there. The screens and texts are in `docs/product/design-document.md`, "Campanhas de WhatsApp (phase 5)"; the decisions in ADR 0043, "Phase 5, decided while writing the contract".
+
+**Gate (before production):** the four open points at the end of that ADR section go to the user and the lawyer. Until they answer, `META_WHATSAPP_CONFIG_ID` stays empty in production, so nothing of phase 5 is served there.
+
+19. **O, rule 8, schema and domain:**
+    - **Docs:** `CLAUDE.md` rule 8 is amended with the contract (done). `docs/architecture.md` rule 9 and its notify section say the same: `wa.me` everywhere, except campaigns through the Marketing Messages API.
+    - **Config:** `META_WHATSAPP_COEXISTENCE` (offer coexistence in Embedded Signup) and `WHATSAPP_MARKETING_RATE_CENTS` (32; refused when not positive). Campaigns are served only with `META_ENABLED` and `META_WHATSAPP_CONFIG_ID`.
+    - **Migration 0039 (`/new-migration`), from `meta-ads-schema.sql` plus what the contract added:**
+      - **`whatsapp_accounts`:** one row per store. `waba_id` and `phone_number_id` are unique across stores, and the token is sealed (`token_ciphertext` / `token_key_id`). It keeps `display_name`, `name_status`, `quality`, `messaging_limit` (null = none), `billing_ready` (null = unknown), `coexistence`, `checked_at`, `connected_by`, `version`, and the state `connected` / `needs_reconnect` (a disconnect deletes the row).
+      - **`consents`:**
+        - append-only, with `given_by` (staff), `order_id` (finalizar) and `lead_id` (lead_form) matching the source (CHECK), and `closed_by`;
+        - close sources `reply_stop`, `staff`, `whatsapp_stop`, `erased`;
+        - a trigger allows only the close columns to be written, once; at most one open aceite per number (partial unique index);
+        - the store page inserts its `finalizar` row through an insert policy tied to its new order (`store_order_is_new`, as `order_ad_sources` in 0038), and reads nothing;
+        - backfill: one `lead_form` aceite per phone from the newest non-erased `lead_entries` row with `opt_in = true`.
+      - **`message_templates`:**
+        - `name` (60) and `meta_name` (unique per store);
+        - the button: `button_label`, `button_target_kind` / `button_target_id` and `button_url`; the target trigger checks it is an item or kit of the same store, as `ads`;
+        - `waba_id` (the account it was made in), status with `disabled`, `rejection_reason`, `meta_id`, `created_by`, `deleted_at`.
+      - **`campaigns`:** `rate_cents` (fixed at the send), `issue`, `next_send_at`, `cancel_reason`, `started_by`, `cancelled_by`. A partial unique index allows one `sending` per store.
+      - **`campaign_recipients`:**
+        - states `queued` / `claimed` / `sent` / `delivered` / `read` / `failed` / `not_sent`, with `failure_kind` (`not_on_whatsapp`, `stopped_offers`, `meta_limit`, `other`), `claimed_at`, `sent_at` and `message_id` (unique per store);
+        - `phone` and `first_name` are nullable only with `erased_at` set (CHECK), for the erasure 30 days after the end.
+      - **`meta_events`:** the kinds `message_status`, `template_status`, `stop` and `quality`, and `meta_webhook_event()` finding the store from `waba_id` in `whatsapp_accounts`. A `stop` holds the sender's number and the message id; the others hold ids only.
+      - **RLS** `system_or_staff` plus `not_store` on every new table, the five cases each, and the store-page case (plus the `consents` insert case).
+      - **Audit:** `audit_row()` on `whatsapp_accounts` (token dropped), `consents` (phone dropped), `message_templates` and `campaigns`; none on `campaign_recipients`.
+    - **Domain (`domain/campaigns`; the phase 0 sketch changes):**
+      - `TemplateStatus` gains `disabled` (final; reached from `approved` or `paused`).
+      - `Template`: a display name, `MetaName(id)` built from it, the start/end rule for `{{1}}`, the fixed footer `Footer`, and a button with a target.
+      - `Consent`: the new close sources and given-by / order / lead.
+      - `Campaign`: cancel reasons, `issue`, the rate.
+      - Recipient states and their moves.
+      - `FirstName(name)`, `IsStopWord(text)` (trim, case, accents) and `PhoneMatches(stored, waID)`, which handles the ninth digit.
+      - Every pt-BR message comes from the contract.
+20. **O, connecting the WhatsApp, the webhook and the worker's events:**
+    - **`adapter/meta` (WhatsApp):**
+      - exchange the code; check `debug_token`'s granular scopes for the WhatsApp account; read the number (display number, verified name, name status, quality, limit) and what Meta says of billing;
+      - register the number when Meta asks (a random PIN, sealed with `META_TOKEN_KEYS`), and subscribe the app (`subscribed_apps`);
+      - create, find by name and delete templates; send through `POST /{phone_number_id}/marketing_messages`;
+      - map Meta's errors to "not on WhatsApp", "stopped offers", "per-person limit", "daily limit", "reconnect", "billing" and "busy";
+      - log ids only.
+    - **`metafake`:**
+      - an Embedded Signup page that posts `WA_EMBEDDED_SIGNUP` to its opener; WhatsApp accounts and numbers (one with coexistence, one without, one without billing);
+      - templates with a review fired from `/dev`, and the send recording what it got;
+      - signed status, template, quality and inbound stop webhooks from `/dev`.
+    - **App and HTTP:**
+      - `startWhatsAppSignup`, `completeWhatsAppSignup`, `getWhatsAppAccount` and `disconnectWhatsApp`, with `ads:connect` read again on complete;
+      - the token refused by Meta turns the account `needs_reconnect` only if it is still the token refused;
+      - disconnect cancels a `sending` campaign;
+      - rate rule `whatsapp-signup` (as `meta-callback`).
+    - **Web admin:**
+      - load Meta's SDK only on the Dono's click; the admin's CSP allows `connect.facebook.net` (script) and `*.facebook.com` (frame, popup) — nothing on the store app;
+      - Configurações › Anúncios, "WhatsApp para campanhas", with every text of the design document; the shell shows the browser line.
+    - **Webhook:** `receiveMetaWebhook` reads `object: whatsapp_business_account`. A stop is decided in the handler (`IsStopWord` on text and button replies), and nothing else of an incoming message is stored.
+    - **The worker applies the events** in the store's system scope:
+      - template status (approved, rejected with the reason, paused, disabled → cancel the campaigns using it);
+      - message status (recipient state, failure kind; `stopped_offers` closes the aceite as `whatsapp_stop`);
+      - stop (close the open aceite as `reply_stop`, matching the ninth digit);
+      - quality (read the account again).
+    - A daily read of every connected account.
+21. **S, the aceites:**
+    - **App:** read and change by customer or Interessado (by its phone), `order:read` / `order:write`; idempotent; history newest 50.
+    - **Store page:**
+      - `getStorePage` answers `asksWhatsappNews`, and the page cache is dropped on connect and disconnect;
+      - `placeStoreOrder` takes `whatsappNews` and opens the aceite in the order's transaction, ignored when the store does not ask;
+      - the store app's Finalizar shows the unchecked box and its hint;
+      - unit tests: the box only with `asksWhatsappNews`; never checked by default.
+    - **Lead forms:** the worker's lead transaction opens a `lead_form` aceite when the entry's opt-in is yes.
+    - **Erasure:** `anonymizeLead` and the 12-month job close the open aceite of the number as `erased`; "Apagar dados" gains its confirmation line.
+    - **Web admin:** the "Novidades pelo WhatsApp" section in the customer drawer and on the Interessado's page, with "Ver histórico"; desktop and phone (390 × 844), and the shell.
+    - **e2e:**
+      - checked box → aceite with the order;
+      - unchecked → none, and an open one stays open;
+      - a signed fake stop closes it, also for a 12-digit `wa_id`;
+      - staff mark and stop;
+      - another store never sees it;
+      - `ClientOrder`, tracking and `StorePlacedOrder` carry nothing of it.
+22. **S, modelos de mensagem:**
+    - **App and HTTP:**
+      - list, create and delete; create takes an `Idempotency-Key`, and a retry looks the template up by name first;
+      - the button URL comes from the ads link builder, without `utm_*`, and needs the page and the target published;
+      - delete is best effort at Meta, refused with `template_in_use`;
+      - `otherAccount` compares the template's `waba_id` with the account now;
+      - `ads:manage` writes, `ads:read` reads.
+    - **Web admin:** the "Modelos de mensagem" section, the "Novo modelo" drawer with "Inserir primeiro nome", "Como a pessoa vê" and the statuses; desktop and phone, and the shell.
 23. **S, campaigns:**
-    - audience pickers, the count and the estimated cost, then send through the worker at Meta's limits (`POST /{phone_number_id}/marketing_messages`);
-    - results from the status webhook;
-    - opt-outs close the consent at once.
+    - **Audience query** (one place, used by the preview and the send): open aceites joined to customers (with orders placed in N days, not cancelled) and to Interessados (status, not erased) by phone; one row per number; the first name; minus the numbers with a recipient `sent` / `delivered` / `read` in the last 7 days.
+    - **Use cases:** preview, create, update, delete draft. Send runs in one transaction: recount, compare to `expectedRecipients`, one sending per store, the template approved and of the current account, the account `connected` and not missing billing or name, then the recipients rows and the rate. Then cancel.
+    - **The worker's sender:**
+      - every `OUTBOX_INTERVAL`, per store with a `sending` campaign, between 9h and 20h in the store's time zone, up to the messaging limit in the last 24 hours;
+      - claims a recipient (`claimed`, never claimed twice), checks its aceite (`not_sent` if closed), sends, and saves `sent` with Meta's id. A claim with no answer becomes `failed` / `other` and is never retried;
+      - reconnect, billing and paused template set `issue` and wait; the daily limit and the hours set `next_send_at`;
+      - the campaign is `sent` when nothing is queued;
+      - erases recipients' phones and names 30 days after the end.
+    - **Results:** counts from the recipients; `stops` = aceites closed `reply_stop` within 7 days after the recipient's `sent_at`.
+    - **Web admin:** the "Campanhas de WhatsApp" tab, the list, "Nova campanha" with the live count and cost, the confirmation, and the campaign's page with results; desktop and phone (390 × 844), and the shell.
+    - **e2e:**
+      - template approved by the fake → campaign → send → fake statuses → results;
+      - a stop after the send counts in "Pediram para parar";
+      - a second campaign within 7 days skips the first one's people;
+      - `audience_changed` when an aceite closes between the preview and the send;
+      - cancel leaves `notSent`;
+      - another store sees nothing; no answer lists a number.
+    - **Reviews:** `tenancy-security-reviewer` (the store page's aceite insert, the WhatsApp webhook and definer function, RLS, tokens, the SDK and CSP, logs), `go-reviewer`, `web-reviewer`.
 
 ## Phase 6: hardening and the real Meta
 

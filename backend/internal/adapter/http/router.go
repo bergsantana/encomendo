@@ -80,6 +80,12 @@ type Handlers struct {
 	Leads        *handler.Leads
 	MetaWebhook  *handler.MetaWebhook
 	StorePrivacy *handler.StorePrivacy
+	// Campaigns is Campanhas de WhatsApp (ADR 0043, phase 5): the WhatsApp
+	// account, the templates, the campaigns and the aceites under the
+	// customer and the Interessado. Nil unless campaigns are served
+	// (META_ENABLED and META_WHATSAPP_CONFIG_ID): every route then answers
+	// 404 behind authn and the suspended-store check.
+	Campaigns *handler.Campaigns
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
@@ -87,7 +93,7 @@ func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
 		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil || h.Shipping != nil ||
-		h.Ads != nil || h.Leads != nil
+		h.Ads != nil || h.Leads != nil || h.Campaigns != nil
 }
 
 // RouterOptions configure the middleware stack.
@@ -484,9 +490,72 @@ func switchedRoutes(h Handlers) map[string]http.HandlerFunc {
 	if h.Leads != nil {
 		leads = leadsRoutes(h.Leads)
 	}
+	campaigns := campaignsOff()
+	if h.Campaigns != nil {
+		campaigns = campaignsRoutes(h.Campaigns)
+	}
 	maps.Copy(routes, ads)
 	maps.Copy(routes, leads)
+	maps.Copy(routes, campaigns)
 	return routes
+}
+
+// campaignsRoutes are Campanhas de WhatsApp (ADR 0043, phase 5), served
+// while campaigns are. The templates live under message-templates, not under
+// campaigns, where /campaigns/{id}/send would be ambiguous. Staff data only:
+// none is mounted on the store page, tracking or client area routes (rule
+// 7).
+func campaignsRoutes(c *handler.Campaigns) map[string]http.HandlerFunc {
+	const (
+		wa       = "/api/v1/admin/campaigns/whatsapp"
+		tpl      = "/api/v1/admin/message-templates"
+		base     = "/api/v1/admin/campaigns"
+		campaign = base + "/{campaignId}"
+		customer = "/api/v1/admin/customers/{customerId}/whatsapp-news"
+		lead     = "/api/v1/admin/leads/{leadId}/whatsapp-news"
+	)
+	return map[string]http.HandlerFunc{
+		"POST " + wa + "/signup":          c.StartSignup,
+		"GET " + wa + "/account":          c.GetAccount,
+		"POST " + wa + "/account":         c.CompleteSignup,
+		"DELETE " + wa + "/account":       c.Disconnect,
+		"GET " + tpl:                      c.ListTemplates,
+		"POST " + tpl:                     c.CreateTemplate,
+		"DELETE " + tpl + "/{templateId}": c.DeleteTemplate,
+		"GET " + base:                     c.ListCampaigns,
+		"POST " + base:                    c.CreateCampaign,
+		"POST " + base + "/audience":      c.PreviewAudience,
+		"GET " + campaign:                 c.GetCampaign,
+		"PUT " + campaign:                 c.UpdateCampaign,
+		"DELETE " + campaign:              c.DeleteCampaign,
+		"POST " + campaign + "/send":      c.SendCampaign,
+		"POST " + campaign + "/cancel":    c.CancelCampaign,
+		"GET " + customer:                 c.GetCustomerNews,
+		"PUT " + customer:                 c.SetCustomerNews,
+		"GET " + lead:                     c.GetLeadNews,
+		"PUT " + lead:                     c.SetLeadNews,
+	}
+}
+
+// campaignsOff mounts every campaigns route with the router's 404 while
+// campaigns are not served, behind authn and the suspended-store check like
+// every admin route.
+func campaignsOff() map[string]http.HandlerFunc {
+	// The zero handler only lends its route patterns; none of its methods runs.
+	off := campaignsRoutes(&handler.Campaigns{})
+	for pattern := range off {
+		off[pattern] = notFound
+	}
+	return off
+}
+
+// adminIPRules are the admin routes with a per-IP rule of their own, counted
+// on every request before authn: "Conectar o WhatsApp" starts and finishes a
+// signup a person makes once, as the Meta login's callback (ADR 0043, phase
+// 5).
+var adminIPRules = map[string]ratelimit.Rule{
+	"POST /api/v1/admin/campaigns/whatsapp/signup":  ratelimit.WhatsAppSignupByIP,
+	"POST /api/v1/admin/campaigns/whatsapp/account": ratelimit.WhatsAppSignupByIP,
 }
 
 // leadsRoutes are "Interessados" (ADR 0043, phase 3), served with
@@ -847,7 +916,12 @@ func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, activeStore 
 		if worksInAStore(pattern) {
 			mws = append(mws, activeStore)
 		}
-		routes.handle(pattern, []ratelimit.Rule{ratelimit.APIByIP, rule}, h, mws...)
+		rules := []ratelimit.Rule{ratelimit.APIByIP, rule}
+		if own, ok := adminIPRules[pattern]; ok {
+			mws = append([]middleware.Middleware{opts.RateLimits.ByIP(own)}, mws...)
+			rules = append(rules, own)
+		}
+		routes.handle(pattern, rules, h, mws...)
 	}
 }
 

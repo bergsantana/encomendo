@@ -17,6 +17,7 @@ import { usePermission } from '../../../composables/usePermission'
 import { storeDay } from '../../../format'
 import { useStoreFeaturesStore } from '../../../stores/storeFeatures'
 import { formatTime } from '../../atividade/days'
+import AdsTabs from '../../campanhas/components/AdsTabs.vue'
 import { useAdsSettingsStore } from '../../settings/ads/store'
 import AdsTable from '../components/AdsTable.vue'
 import ConnectionNotice from '../components/ConnectionNotice.vue'
@@ -28,7 +29,7 @@ const { items, filter, connection, loading, loadingMore, loaded, error, availabl
 const settings = useAdsSettingsStore()
 const { connecting, actionError } = storeToRefs(settings)
 const features = useStoreFeaturesStore()
-const { timeZone, adsEnabled } = storeToRefs(features)
+const { timeZone, adsEnabled, campaignsEnabled } = storeToRefs(features)
 const canManage = usePermission('ads:manage')
 const canConnect = usePermission('ads:connect')
 const router = useRouter()
@@ -78,6 +79,10 @@ function newAd(): void {
         </BaseButton>
       </template>
     </PageHeader>
+    <AdsTabs
+      v-if="campaignsEnabled"
+      current="ads"
+    />
 
     <p
       v-if="!available"

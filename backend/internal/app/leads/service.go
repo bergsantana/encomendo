@@ -23,10 +23,13 @@ type Deps struct {
 	Forms     Forms
 	Events    Events
 	Publisher appshared.EventPublisher
-	Cache     appshared.Cache
-	Tx        appshared.TxManager
-	Clock     appshared.Clock
-	IDs       appshared.IDGenerator
+	// News opens and closes aceites de novidades (app/campaigns' ForLeads
+	// through adapter/inproc, ADR 0043, phase 5); nil leaves them alone.
+	News  News
+	Cache appshared.Cache
+	Tx    appshared.TxManager
+	Clock appshared.Clock
+	IDs   appshared.IDGenerator
 }
 
 // Service implements the leads context's use cases.

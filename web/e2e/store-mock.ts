@@ -143,6 +143,8 @@ export interface StoreMockOptions {
   privacyNotice?: boolean
   /** measuresAds makes the page answer `measuresAds: true`: it asks the measuring notice and sends `measurement` with "Aceitar". */
   measuresAds?: boolean
+  /** asksWhatsappNews makes the page answer `asksWhatsappNews: true`: Finalizar shows the unchecked box "Quero receber novidades da loja pelo WhatsApp" (ADR 0043, phase 5). */
+  asksWhatsappNews?: boolean
   /** privacy is what `getStorePrivacy` answers (ADR 0043); `failing` makes the call fail until `privacyWorks` is set. */
   privacy?: Record<string, unknown>
 }
@@ -202,6 +204,7 @@ export async function mockStore(page: Page, options: StoreMockOptions = {}): Pro
         ...(options.footer === undefined ? {} : { footer: options.footer }),
         ...(published && options.privacyNotice === true ? { privacyNotice: true } : {}),
         ...(published && options.measuresAds === true ? { measuresAds: true } : {}),
+        ...(published && options.asksWhatsappNews === true ? { asksWhatsappNews: true } : {}),
         ...(options.cover === true ? { cover: { url: '/api/v1/store/photos/cover' } } : {}),
         ...(published ? { sections: { kits: true, build: true, tracking: true }, info: { description: 'Peças e kits para a sua moto.', hours: 'Seg a sex, 9h às 18h', pickupAddress: 'Rua das Flores, 10', extra: [] } } : {}),
         ...(options.filter === true

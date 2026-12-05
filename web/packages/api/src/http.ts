@@ -8,6 +8,8 @@ import type { components } from './types/schema'
 type StoreQuote = components['schemas']['StoreQuote']
 /** ShippingQuote is the frete options of a `shipping_quote_changed` refusal (ADR 0038). */
 type ShippingQuote = components['schemas']['ShippingQuote']
+/** AudiencePreview is the count and cost of an `audience_changed` refusal (ADR 0043, phase 5). */
+type AudiencePreview = components['schemas']['AudiencePreview']
 
 /** One invalid field from a 400 problem response. */
 export interface FieldIssue {
@@ -48,6 +50,8 @@ export interface ProblemBody {
   googleLink?: string
   /** retryAt is when Meta allows the next budget change, with a `budget_change_limit` refusal (ADR 0043). */
   retryAt?: string
+  /** audiencePreview is the campaign's count and cost as they are now, with an `audience_changed` refusal (ADR 0043). */
+  audiencePreview?: AudiencePreview
 }
 
 /**
@@ -76,6 +80,8 @@ export class ApiError extends Error {
   readonly googleLink: string | undefined
   /** retryAt is when the next budget change is allowed, with `budget_change_limit`: an instant, to show in the store's time zone. */
   readonly retryAt: string | undefined
+  /** audiencePreview is the new count and cost when the code is `audience_changed`: nothing was sent, show these numbers (ADR 0043). */
+  readonly audiencePreview: AudiencePreview | undefined
   /** retryAfterSeconds is the wait a 429 asks for, from its Retry-After header. */
   readonly retryAfterSeconds: number | undefined
 
@@ -95,6 +101,7 @@ export class ApiError extends Error {
     this.email = body.email
     this.googleLink = body.googleLink
     this.retryAt = body.retryAt
+    this.audiencePreview = body.audiencePreview
     this.retryAfterSeconds = retryAfterSeconds
   }
 }

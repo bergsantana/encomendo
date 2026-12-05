@@ -67,7 +67,27 @@ type Meta struct {
 	// event so they show in Meta's test tool and stay out of reports (ADR
 	// 0043, phase 4). Development only; refused elsewhere.
 	TestEventCode string
+	// WhatsAppConfigID is META_WHATSAPP_CONFIG_ID, the Facebook Login for
+	// Business configuration of Embedded Signup. Campanhas de WhatsApp are
+	// served only when it is set (ADR 0043, phase 5): ads and Interessados
+	// can go live before Meta grants the Tech Provider status.
+	WhatsAppConfigID string
+	// WhatsAppCoexistence is META_WHATSAPP_COEXISTENCE: Embedded Signup
+	// offers to keep the WhatsApp Business app on the number.
+	WhatsAppCoexistence bool
+	// WhatsAppRateCents is WHATSAPP_MARKETING_RATE_CENTS, the estimate of
+	// what Meta charges per delivered marketing message in Brazil, in
+	// centavos (32 by default); refused when not positive.
+	WhatsAppRateCents int64
 }
+
+// DefaultWhatsAppRateCents is Meta's Brazil marketing rate the research
+// found (about R$ 0,32, docs/plans/meta-ads-research.md), checked in phase 6.
+const DefaultWhatsAppRateCents = 32
+
+// CampaignsServed reports whether Campanhas de WhatsApp are served:
+// META_ENABLED and META_WHATSAPP_CONFIG_ID.
+func (m Meta) CampaignsServed() bool { return m.Enabled && m.WhatsAppConfigID != "" }
 
 // DevMetaWebhookVerifyToken is the webhook's verify token on a local stack
 // and in tests, when META_WEBHOOK_VERIFY_TOKEN is unset. It is public, so it
@@ -107,6 +127,11 @@ func (r *reader) meta(env Environment, adminOrigin string) Meta {
 			MetaCallbackPath, want, m.RedirectURL)
 	}
 	m.TokenKeys = r.keyRing(env, metaKeyVars)
+	m.WhatsAppConfigID = r.str("META_WHATSAPP_CONFIG_ID", "")
+	r.check(m.WhatsAppConfigID == "" || metaID.MatchString(m.WhatsAppConfigID),
+		"META_WHATSAPP_CONFIG_ID must be the numeric id of the Embedded Signup configuration, got %q", m.WhatsAppConfigID)
+	m.WhatsAppCoexistence = r.boolean("META_WHATSAPP_COEXISTENCE", false)
+	m.WhatsAppRateCents = int64(r.positiveInt("WHATSAPP_MARKETING_RATE_CENTS", DefaultWhatsAppRateCents))
 	m.TestEventCode = r.str("META_TEST_EVENT_CODE", "")
 	r.check(m.TestEventCode == "" || env == EnvDevelopment, "META_TEST_EVENT_CODE is for development only")
 	r.check(m.TestEventCode == "" || metaTestCode.MatchString(m.TestEventCode),

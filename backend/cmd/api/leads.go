@@ -25,6 +25,8 @@ type leadsContexts struct {
 	users     *postgres.Users
 	tenancy   *apptenancy.Service
 	customers *appcustomer.Service
+	// news is the campaigns context's side of Interessados, nil without it.
+	news appleads.News
 }
 
 // buildLeads wires "Interessados" and the privacy notice only when
@@ -41,15 +43,15 @@ func buildLeads(cfg config.Config, base basePorts, c leadsContexts) (*appleads.S
 		Leads: postgres.NewLeads(base.ids), Refs: postgres.NewLeadRefs(), Customers: inproc.NewLeadCustomers(c.customers),
 		Names: inproc.NewAuditNames(directory), WhatsApp: notify.NewWhatsAppLinks(), Store: inproc.NewLeadStore(c.tenancy),
 		Privacy: postgres.NewStorePrivacy(), Publisher: postgres.NewOutbox(), Cache: base.cache, Tx: base.tx,
-		Clock: base.clock, IDs: base.ids,
+		Clock: base.clock, IDs: base.ids, News: c.news,
 	})
 }
 
 // buildCustomersAndLeads builds the customer context and, with
 // META_ENABLED on, Interessados over it: the order context reads both.
-func buildCustomersAndLeads(cfg config.Config, base basePorts, users *postgres.Users, tenancy *apptenancy.Service) (*appcustomer.Service, *appleads.Service, error) {
+func buildCustomersAndLeads(cfg config.Config, base basePorts, users *postgres.Users, tenancy *apptenancy.Service, news appleads.News) (*appcustomer.Service, *appleads.Service, error) {
 	customers := appcustomer.NewService(postgres.NewCustomers(base.docs), base.tx, base.ids)
-	leads, err := buildLeads(cfg, base, leadsContexts{users: users, tenancy: tenancy, customers: customers})
+	leads, err := buildLeads(cfg, base, leadsContexts{users: users, tenancy: tenancy, customers: customers, news: news})
 	return customers, leads, err
 }
 
@@ -62,6 +64,9 @@ func buildMetaHandlersIf(cfg config.Config, log *slog.Logger, db *postgres.DB, s
 		return err
 	}
 	if h.Leads, h.StorePrivacy, err = buildLeadsHandlersIf(log, svc.leads); err != nil {
+		return err
+	}
+	if h.Campaigns, err = buildCampaignsHandlerIf(cfg, log, svc.campaigns); err != nil {
 		return err
 	}
 	h.MetaWebhook, err = buildMetaWebhookIf(cfg, log, db, svc)
@@ -99,10 +104,16 @@ func buildMetaWebhookIf(cfg config.Config, log *slog.Logger, db *postgres.DB, sv
 		return nil, nil
 	}
 	secret := cfg.Meta.AppSecret.Value()
-	return handler.NewMetaWebhook(handler.MetaWebhookDeps{
+	d := handler.MetaWebhookDeps{
 		Inbox:  postgres.NewMetaWebhooks(postgres.NewTxManager(db)),
 		Verify: func(body []byte, signature string) bool { return meta.VerifySignature(body, signature, secret) },
 		Parse:  meta.ParseWebhook, VerifyToken: cfg.Meta.WebhookVerifyToken.Value(), Limiter: svc.limiter,
 		ClientIP: ratelimit.NewClientIP(cfg.TrustedProxies), Pseudonyms: svc.pseudonyms, Log: log,
-	})
+	}
+	// WhatsApp events are stored whenever Meta is on, campaigns served or
+	// not: a "Parar" sent while META_WHATSAPP_CONFIG_ID is empty must still
+	// close its aceite before campaigns come back. Only a store that
+	// connected its account receives any (ADR 0043, phase 5).
+	d.WhatsAppInbox, d.ParseWhatsApp = postgres.NewWhatsAppWebhooks(postgres.NewTxManager(db)), meta.ParseWhatsAppWebhook
+	return handler.NewMetaWebhook(d)
 }

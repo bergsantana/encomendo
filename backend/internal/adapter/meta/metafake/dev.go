@@ -33,6 +33,7 @@ var devPage = template.Must(template.New("dev").Parse(`<!doctype html>
 </table>
 {{.Ads}}
 {{.Leads}}
+{{.WhatsApp}}
 <h2>Eventos recebidos (Conversions API)</h2>
 <p>Os mais novos primeiro; em JSON em <a href="/dev/events">/dev/events</a>.</p>
 <table><tr><th>Conjunto</th><th>Evento</th><th>event_id</th><th>Origem</th><th>Quando</th><th>Valor</th><th>E-mail em hash</th><th>WhatsApp em hash</th><th>fbc</th><th>Teste</th></tr>
@@ -48,6 +49,7 @@ func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
 		Broken, Busy bool
 		Businesses   []devBusiness
 		Ads, Leads   template.HTML
+		WhatsApp     template.HTML
 		Events       []devEventRow
 	}{Broken: s.broken, Busy: s.busy}
 	for _, b := range s.businesses {
@@ -74,6 +76,12 @@ func (s *Server) devPage(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	data.Leads = template.HTML(leads.String()) //nolint:gosec // G203: the output of html/template, already escaped
+	wa, err := s.devWhatsAppHTML()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	data.WhatsApp = wa
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = devPage.Execute(w, data) // the browser left; nothing to do
 }

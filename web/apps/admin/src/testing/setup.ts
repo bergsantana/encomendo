@@ -21,6 +21,11 @@ import { vi } from 'vitest'
  *
  * Hoje also reads the count of new Interessados (ADR 0043); the default answer
  * is the one of a server with Meta off, `newCount` 0.
+ *
+ * The menu asks once whether WhatsApp campaigns are on (ADR 0043, phase 5), by
+ * reading the WhatsApp account; the default is a server without them, 404, so
+ * a screen has no campaigns tab, no "WhatsApp para campanhas" and no aceite lines
+ * until a test turns them on.
  */
 vi.mock('msw/node', async (importOriginal) => {
   const original = await importOriginal<typeof MswNode>()
@@ -33,5 +38,6 @@ vi.mock('msw/node', async (importOriginal) => {
   ]
   // Hoje reads the count of new Interessados (ADR 0043); a server with Meta off answers 0, and that is the default here.
   const leadsToday = http.get('*/api/v1/admin/leads/today', () => HttpResponse.json({ newCount: 0 }))
-  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, leadsToday, ...handlers) }
+  const campaignsOff = http.get('*/api/v1/admin/campaigns/whatsapp/account', off)
+  return { ...original, setupServer: (...handlers: RequestHandler[]) => original.setupServer(storeWords, ...paymentsOff, leadsToday, campaignsOff, ...handlers) }
 })

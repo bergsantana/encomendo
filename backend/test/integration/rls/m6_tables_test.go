@@ -198,6 +198,8 @@ func TestPlatformPolicies(t *testing.T) {
 	want := []string{
 		"ad_conversions platform_list SELECT encomendo_platform true",
 		"ads platform_list SELECT encomendo_platform true",
+		"campaign_recipients platform_list SELECT encomendo_platform true",
+		"campaigns platform_list SELECT encomendo_platform true",
 		"charge_events platform_list SELECT encomendo_platform true",
 		"daily_checks platform_list SELECT encomendo_platform true",
 		"meta_connections platform_list SELECT encomendo_platform true",
@@ -210,6 +212,7 @@ func TestPlatformPolicies(t *testing.T) {
 		"shipping_connections platform_list SELECT encomendo_platform true",
 		"tenant_settings platform_list SELECT encomendo_platform true",
 		"tenants platform_list SELECT encomendo_platform true",
+		"whatsapp_accounts platform_list SELECT encomendo_platform true",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("policies naming encomendo_platform = %v, want %v", got, want)

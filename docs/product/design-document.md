@@ -1434,6 +1434,118 @@ The store page tells Meta about an order only when the client said "Aceitar" (AD
 
 - **Connected**, under the dataset: "Medição de pedidos: a página da loja pede permissão aos clientes. Os pedidos de quem aceitar são enviados à Meta pelo conjunto de dados {nome}. Nunca o CPF ou CNPJ, o endereço ou os itens." With the connection asking for a new login: "Os pedidos esperam até 7 dias pela nova conexão; depois disso, não são enviados."
 
+### Campanhas de WhatsApp (phase 5)
+
+Messages of news and offers, sent from the store's own WhatsApp number to the people who asked for them (ADR 0043, which amends rule 8 for these campaigns only). Order notices, the supplier message and the tracking code stay `wa.me` links, sent by a person. Meta charges each delivered message to the store's WhatsApp account; the Encomendo charges nothing. Everything here is staff data: the store page shows only the Finalizar box (rule 7), and no screen lists the people a campaign went to. Hidden when WhatsApp campaigns are off on the server.
+
+- **Who receives:** only a WhatsApp number with an open **aceite de novidades** for this store, whether it is a customer's, an Interessado's or both; one message per number.
+- **Rest between campaigns:** a number that received a campaign of the store in the last 7 days is left out of the next one, and the screen says how many.
+- **Hours:** messages go out between 9h and 20h in the store's time zone.
+- **Status words** (badge with icon + word, as every status). Templates: "Em análise" (waiting), "Aprovado" (ready), "Recusado" (alert), "Pausado" (planned), "Desativado" (alert). Campaigns: "Rascunho" (neutral), "Enviando" (waiting), "Enviada" (delivered), "Cancelada" (neutral).
+- Money as "R$ 0,32"; the API carries cents. Every cost says "estimado": the real cost is on Meta's bill.
+
+#### Configurações › Anúncios, "WhatsApp para campanhas"
+
+- A group of its own under the Meta connection, for every role with `ads:read`; only the Dono connects and disconnects. The WhatsApp is connected apart from the Meta connection of the ads: a store may have either one.
+- **Not connected:** "Conecte o WhatsApp da loja para enviar campanhas de novidades a quem pediu para receber." and **"Conectar o WhatsApp"**. Under it: "A Meta cobra cada mensagem entregue na conta do WhatsApp da loja, cerca de R$ {valor} por mensagem. O Encomendo não cobra nada pelas campanhas."
+- **Connecting** (a Meta window over the page):
+  - while it is open: "Termine a conexão na janela da Meta.";
+  - "WhatsApp conectado.";
+  - "A conexão com o WhatsApp foi cancelada.";
+  - "O navegador bloqueou a janela da Meta. Permita janelas deste site e tente de novo.";
+  - "O tempo para conectar acabou. Tente de novo.";
+  - "Este número de WhatsApp já está conectado a outra loja do Encomendo.";
+  - "Só o dono da loja pode conectar o WhatsApp.";
+  - "Não foi possível conectar o WhatsApp. Tente de novo."
+- **Connected**, in labelled lines:
+  - **"Número":** "(92) 99123-4567".
+  - **"Nome exibido":** the name, with "Em análise pela Meta" while Meta reviews it, or "Recusado pela Meta. Corrija no WhatsApp Manager da Meta."
+  - **"Qualidade":** "Alta", "Média", "Baixa" or "Sem avaliação ainda". With "Baixa": "Muitas pessoas bloquearam ou denunciaram as mensagens. Envie menos e só para quem pediu."
+  - **"Limite de envio":** "{n} pessoas por dia" or "Sem limite", hint "A Meta aumenta o limite quando a loja verifica a empresa na Meta e as mensagens são bem recebidas."
+  - **"Pagamento na Meta":** "Cadastrado", or "Falta cadastrar a forma de pagamento na conta do WhatsApp na Meta. Sem ela, as campanhas não são enviadas." (nothing when Meta does not say).
+  - **"App WhatsApp Business":** "Este número continua no app WhatsApp Business. As respostas às campanhas chegam lá." or "Este número não está no app WhatsApp Business. O Encomendo não mostra respostas: ele só lê quem responde Parar."
+  - "Atualizado às {hora}."
+  - **"Desconectar"**: "Desconectar o WhatsApp? As campanhas em envio são canceladas. Os modelos, as campanhas e os aceites continuam guardados." with "Desconectar" and "Voltar". After it: "WhatsApp desconectado."
+- **Meta asked for a new login:** "A Meta pediu para conectar o WhatsApp de novo." with "Conectar o WhatsApp".
+- **In the Android app:** "Para conectar o WhatsApp, abra o Encomendo no navegador." in place of "Conectar o WhatsApp" (Facebook blocks its login inside apps); the rest works there.
+- The other roles see the state and the lines, with no buttons.
+
+#### The aceite de novidades
+
+- **Finalizar (store page):** under "Seus dados", a box, **unchecked**, **"Quero receber novidades da loja pelo WhatsApp"**, with the hint "{loja} envia ofertas e novidades pelo WhatsApp. Para parar, é só responder Parar." Only on a store with its WhatsApp connected for campaigns. Checked, it opens the aceite for the WhatsApp typed in the order; unchecked, it changes nothing (it never stops one already given). Nothing else about it shows on the store page, Pedido feito, tracking, Minhas encomendas or the e-mails.
+- **The Meta form:** the box "Perguntar se quer receber novidades pelo WhatsApp" of a "Formulário" ad (phase 2) now opens the aceite when the person answers yes, also for the forms that arrived before.
+- **"Parar":** a person who answers "Parar" (or "pare", "sair", "stop", "cancelar", "descadastrar") to any message of the store's WhatsApp account stops at once; so does one who turns off the store's offers in WhatsApp itself. Every message carries the line "Para não receber mais, responda Parar."
+- **Clientes › the customer, and the Interessado's page,** a section **"Novidades pelo WhatsApp"**:
+  - **Receiving:** "Recebe novidades pelo WhatsApp desde {data}." with where it came from: "Marcou ao fazer o pedido P-0231 na página da loja.", "Marcado por {nome} a pedido da pessoa." or "Respondeu sim no formulário do anúncio."
+  - **Not receiving:** "Não recebe novidades pelo WhatsApp." and, when it stopped: "Parou em {data}: respondeu Parar no WhatsApp.", "Parou em {data}: {nome} parou o envio a pedido da pessoa.", "Parou em {data}: desligou as ofertas da loja no próprio WhatsApp." or "Parou em {data}: os dados do interessado foram apagados."
+  - **"Marcar que quer receber"** (Dono, Admin, Funcionário): "Marque só se {primeiro nome} pediu para receber novidades da loja pelo WhatsApp." with "Marcar" and "Voltar". After it: "Aceite registrado."
+  - **"Parar de enviar"** (Dono, Admin, Funcionário): "Parar de enviar novidades para {primeiro nome}? Só volta a receber se pedir de novo." with "Parar de enviar" and "Voltar". After it: "Envio de novidades parado."
+  - **"Ver histórico"**: every aceite, newest first: "Aceitou em {data} ({origem})" and "Parou em {data} ({como})".
+  - The Visualizador reads it without the buttons. On an erased Interessado the section shows only "Os dados deste interessado foram apagados."
+  - **Errors:** "Os dados deste interessado foram apagados." · "Não foi possível salvar. Tente de novo."
+- **"Apagar dados"** of an Interessado, and the 12-month erasure, also stop the news to that number. The confirmation of "Apagar dados" gains: "Se recebia novidades pelo WhatsApp, deixa de receber."
+
+#### Modelos de mensagem
+
+- In Anúncios, tab **"Campanhas de WhatsApp"**, section **"Modelos de mensagem"**. Every role reads; the Dono and the Admin write.
+- **Empty:** "Nenhum modelo ainda. A Meta precisa aprovar cada mensagem antes do primeiro envio." with **"Novo modelo"** (Dono, Admin).
+- **Each row:** the name, the status badge, the message as "Maria" reads it, the button's text when there is one, and "Criado em {data}". By status:
+  - "Em análise": "A Meta analisa cada modelo, em geral em até 24 horas."
+  - "Recusado": **"Recusado pela Meta: {motivo}"**, then "Um modelo recusado não pode ser alterado. Crie outro com um texto diferente."
+  - "Pausado": "Pausado pela Meta porque muitas pessoas bloquearam ou ignoraram a mensagem. A Meta pode liberar de novo em algumas horas."
+  - "Desativado": "Desativado pela Meta por baixa qualidade. Crie outro modelo."
+  - From a WhatsApp no longer connected: "De outra conta do WhatsApp: não pode ser usado."
+- **"Novo modelo"** (drawer; full screen on a phone):
+  - **"Nome do modelo"**, hint "Só para você achar o modelo. Os clientes não veem."
+  - **"Mensagem"**, hint "Escreva {{1}} onde entra o primeiro nome da pessoa. Ex.: Oi, {{1}}! Chegaram os kits de verão." with the button **"Inserir primeiro nome"** and a count "{n}/1024".
+  - The fixed last line, shown under the message: "Para não receber mais, responda Parar." with the note "A Meta exige um jeito de parar. O Encomendo põe esta linha em toda mensagem."
+  - **"Botão (opcional)":** "Sem botão", "Página da loja", "Um kit", "Um item" or "Monte o seu" (kit and item open "Buscar kit" / "Buscar item", published ones only); with a button, **"Texto do botão"**, filled with "Ver na loja".
+  - **"Como a pessoa vê"**: the message with "Maria" in place of {{1}}, the last line and the button.
+  - Note: "Só novidades e ofertas. Avisos de pedido continuam pelo botão do WhatsApp de cada pedido."
+  - **"Enviar para análise"**. While it works: "Enviando o modelo para a Meta…". After it: "Modelo enviado. A Meta vai analisar antes do primeiro envio."
+  - **Field errors:** "Dê um nome ao modelo." · "O nome é longo demais." · "Escreva a mensagem." · "A mensagem é longa demais." · "Use {{1}}, o primeiro nome, uma vez só." · "Só {{1}}, o primeiro nome, pode ficar entre chaves duplas." · "A mensagem não pode começar nem terminar com {{1}}." · "Escreva o texto do botão." · "O texto do botão tem até 25 letras." · "Escolha o kit." · "Escolha o item." · "Este kit não aparece na página da loja." · "Este item não aparece na página da loja."
+  - **Other errors:** "Publique a página da loja antes de criar um modelo com botão." · "Conecte o WhatsApp em Configurações › Anúncios." · "A Meta recusou o modelo. Confira o texto e tente de novo." · "Não foi possível falar com a Meta agora. Tente de novo em instantes."
+- **"Excluir"** (Dono, Admin): "Excluir o modelo {nome}? Ele também é apagado na Meta. As campanhas já enviadas continuam no histórico." with "Excluir" and "Voltar". After it: "Modelo excluído." Refused: "Este modelo está em uma campanha em rascunho ou em envio. Troque o modelo da campanha ou cancele-a antes." with the campaigns' names.
+
+#### Campanhas
+
+- **Menu:** Anúncios gets two tabs, **"Anúncios"** and **"Campanhas de WhatsApp"**. Under the second title: "Mensagens de novidades para quem pediu para receber." On a phone the tabs scroll sideways.
+- **WhatsApp not connected:** "Conecte o WhatsApp em Configurações › Anúncios para enviar campanhas." with "Abrir Configurações" (Dono). The campaigns made before stay listed.
+- **Empty:** "Nenhuma campanha ainda." and **"Nova campanha"** (Dono, Admin).
+- **Filter:** "Todas", "Rascunhos", "Enviando", "Enviadas", "Canceladas".
+- **Each row:** the name, the badge, the template's name, who receives ("Todos que aceitaram", "Clientes com pedido nos últimos {n} dias" or "Interessados: {status}"), and, once started, "{n} pessoas · {n} entregues · {n} lidas" and the date. On a phone the row stacks. "Carregar mais".
+
+##### Nova campanha (Dono and Admin)
+
+- **"Nome da campanha"**, hint "Só para você. Os clientes não veem."
+- **"Modelo":** the approved templates; the others shown off with their status. None approved: "Nenhum modelo aprovado ainda." with "Novo modelo". Under the choice, "Como a pessoa vê".
+- **"Quem recebe":**
+  - **"Todos que aceitaram receber novidades"**;
+  - **"Clientes com pedido nos últimos {n} dias"**, with the number of days (1 to 365, 90 to start);
+  - **"Interessados"**, with "Novos", "Em conversa", "Viraram pedido" or "Perdidos".
+  - Note: "Só recebe quem marcou que quer novidades da loja pelo WhatsApp e não pediu para parar."
+- **The count**, from the server, updated as the choice changes:
+  - **"{n} pessoas vão receber."** ("1 pessoa vai receber."; none: "Ninguém com aceite neste público.")
+  - "{n} ficaram de fora porque receberam uma campanha nos últimos 7 dias."
+  - "{n} ficaram de fora porque não sabemos o primeiro nome." (only with {{1}})
+  - **"Custo estimado: R$ {valor}"**, "R$ {preço} por mensagem entregue, cobrado pela Meta na conta do WhatsApp da loja."
+  - "Com o limite atual da Meta ({limite} pessoas por dia), o envio leva {n} dias." (only when it takes more than one)
+  - "As mensagens saem entre 9h e 20h."
+- **"Salvar rascunho"** ("Rascunho salvo.") and **"Enviar campanha"**: "Enviar para {n} pessoas? Custo estimado: R$ {valor}, cobrado pela Meta na conta do WhatsApp da loja. Depois de começar, só dá para cancelar o que ainda não saiu." with "Enviar" and "Voltar". After it: "Campanha em envio."
+- **Field errors:** "Dê um nome à campanha, com até 100 letras." · "Escolha um modelo." · "Este modelo é de outra conta do WhatsApp." · "Escolha quem recebe." · "Informe de 1 a 365 dias." · "Escolha o status dos interessados." · "Não há ninguém com aceite para receber esta campanha."
+- **Other errors:** "O número de pessoas mudou. Confira e envie de novo." (the count shows the new numbers) · "Este modelo ainda não foi aprovado pela Meta." · "Este modelo foi pausado pela Meta." · "Este modelo foi desativado pela Meta." · "Outra campanha está sendo enviada. Espere terminar ou cancele-a." · "Conecte o WhatsApp em Configurações › Anúncios." · "A Meta pediu para conectar o WhatsApp de novo." · "Falta cadastrar a forma de pagamento na conta do WhatsApp na Meta." · "A Meta recusou o nome exibido do número. Corrija no WhatsApp Manager da Meta." · "Esta campanha mudou. Recarregue e tente de novo." · "Esta campanha já foi enviada." · "Esta campanha ainda está sendo enviada. Tente de novo em instantes."
+
+##### The campaign's page
+
+- **Header:** the name, the badge, who receives, and the template as "Maria" reads it.
+- **"Rascunho":** the form above, with **"Excluir rascunho"** ("Excluir este rascunho?" with "Excluir" and "Voltar"; after it: "Rascunho excluído.").
+- **"Enviando":** "Enviando: {n} de {total}." and, when it waits: "As mensagens saem entre 9h e 20h. Continua às 9h." or "Limite diário da Meta atingido. Continua {data} às {hora}." When it stopped: "O envio parou: a Meta pediu para conectar o WhatsApp de novo." · "O envio parou: falta a forma de pagamento na Meta." · "O envio parou: o modelo foi pausado pela Meta." (each with "Continua sozinho quando for resolvido."). **"Cancelar envio"**: "Cancelar o envio? Quem ainda não recebeu não recebe mais. O que já saiu não volta." with "Cancelar envio" and "Voltar". After it: "Envio cancelado."
+- **"Enviada":** "Enviada em {data}." **"Cancelada":** "Cancelada em {data} por {nome}.", "Cancelada: o WhatsApp foi desconectado.", "Cancelada: a Meta desativou o modelo." or "Cancelada: a campanha ficou parada por mais de 30 dias." The last one is the system's: a sending campaign with no person sent for more than 30 days (counted from the start when nobody was sent) is cancelled by itself, whatever held it (a billing or quality issue, a suspended store), so its people's numbers reach the 30-day erasure.
+- **Resultados** (once started): "Pessoas", "Enviadas", "Entregues", "Lidas", "Falharam", "Não enviadas" (hint "Canceladas antes da vez, ou a pessoa pediu para parar antes."), **"Pediram para parar"** (hint "Responderam Parar até 7 dias depois de receber esta campanha."), "Ficaram de fora: {n} receberam outra campanha nos últimos 7 dias · {n} sem primeiro nome". **"Custo estimado: R$ {valor}"**, hint "Mensagens entregues × R$ {preço}. O valor certo está na cobrança da Meta." When some failed, "Por que falharam": "Não têm WhatsApp: {n}" · "Desligaram as ofertas da loja no WhatsApp: {n}" · "A Meta limitou as mensagens de marketing para esta pessoa: {n}" · "Outro motivo: {n}". "Lidas" carries the hint "Só conta quem deixa a confirmação de leitura ligada." "Atualizado às {hora}."
+- Counts only: the page never lists the people or their numbers.
+- **The other roles** see the pages without buttons.
+- **In the Android app:** campaigns and templates work in the shell; only "Conectar o WhatsApp" needs the browser.
+
 ## Visual identity
 
 Encomendo reuses the Repair Shop [design system](https://claude.ai/artifact/LbV8eABEAJLXfSWEGodUSw): calm, "a well-kept workshop", where graphite does actions and color only means status.

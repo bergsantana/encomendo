@@ -155,19 +155,23 @@ func TestMetaFnRole(t *testing.T) {
 	}{
 		"owned": {`SELECT p.proname || ' ' || p.prosecdef FROM pg_proc p WHERE p.proowner = 'encomendo_meta_fn'::regrole
 			UNION ALL SELECT c.relname FROM pg_class c WHERE c.relowner = 'encomendo_meta_fn'::regrole`,
-			[]string{"meta_webhook_event true"}},
+			[]string{"meta_webhook_event true", "meta_whatsapp_event true"}},
 		"table grants": {`SELECT table_name || ' ' || privilege_type FROM information_schema.role_table_grants
 			WHERE grantee = 'encomendo_meta_fn'`, nil},
 		"column grants": {`SELECT table_name || '.' || column_name || ' ' || privilege_type FROM information_schema.column_privileges
 			WHERE grantee = 'encomendo_meta_fn'`, []string{
-			"meta_connections.page_id SELECT", "meta_connections.tenant_id SELECT",
-			"meta_events.form_id INSERT", "meta_events.id INSERT", "meta_events.kind INSERT", "meta_events.leadgen_id INSERT",
-			"meta_events.meta_ad_id INSERT", "meta_events.occurred_at INSERT", "meta_events.tenant_id INSERT",
+			"meta_connections.page_id SELECT", "meta_connections.tenant_id SELECT", "meta_events.dedupe_key INSERT",
+			"meta_events.error_code INSERT", "meta_events.form_id INSERT", "meta_events.from_phone INSERT",
+			"meta_events.id INSERT", "meta_events.kind INSERT", "meta_events.leadgen_id INSERT", "meta_events.meta_ad_id INSERT",
+			"meta_events.occurred_at INSERT", "meta_events.reason INSERT", "meta_events.ref_id INSERT",
+			"meta_events.status INSERT", "meta_events.tenant_id INSERT",
+			"whatsapp_accounts.tenant_id SELECT", "whatsapp_accounts.waba_id SELECT",
 		}},
 		"policies": {`SELECT tablename || '.' || policyname || ' ' || cmd || ' ' || coalesce(qual, with_check) FROM pg_policies
 			WHERE 'encomendo_meta_fn' = ANY(roles)`, []string{
 			"meta_connections.meta_fn_read SELECT " + emptyScopeQual,
 			"meta_events.meta_fn_insert INSERT " + emptyScopeQual,
+			"whatsapp_accounts.meta_fn_read SELECT " + emptyScopeQual,
 		}},
 	} {
 		if got := tableNames(t, db, c.query); !slices.Equal(got, c.want) {
@@ -340,13 +344,14 @@ func TestLeads_OnePhonePerStoreAmongNotErased(t *testing.T) {
 }
 
 // TestMetaEvents_PlatformReadsStoreAndState: the worker's store list reads
-// an event's store and state, never an id at Meta.
+// an event's store, kind and state (0039: leadgen or WhatsApp), never an id
+// at Meta or a number.
 func TestMetaEvents_PlatformReadsStoreAndState(t *testing.T) {
 	t.Parallel()
 	db := env.Seeder(t).DB()
 	got := tableNames(t, db, `SELECT column_name FROM information_schema.column_privileges
 		WHERE table_name = 'meta_events' AND grantee = 'encomendo_platform' AND privilege_type = 'SELECT' ORDER BY 1`)
-	if want := []string{"state", "tenant_id"}; !slices.Equal(got, want) {
+	if want := []string{"kind", "state", "tenant_id"}; !slices.Equal(got, want) {
 		t.Errorf("platform reads %v of meta_events, want %v", got, want)
 	}
 }
