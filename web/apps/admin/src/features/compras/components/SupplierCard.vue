@@ -41,6 +41,7 @@ const emit = defineEmits<{
 
 const headingId = useId()
 const restockLines = computed(() => props.supplier.restockLines ?? [])
+const total = computed(() => props.supplier.items.length + restockLines.value.length)
 const pickedCount = computed(
   () => props.supplier.items.filter((item) => !props.unchecked.has(item.orderItemId)).length + restockLines.value.filter((line) => !props.unchecked.has(line.lineId)).length,
 )
@@ -71,78 +72,85 @@ const pickedCount = computed(
         v-for="item in supplier.items"
         :key="item.orderItemId"
         class="line"
+        :class="{ 'line--off': unchecked.has(item.orderItemId) }"
       >
-        <label class="enc-check">
-          <input
-            type="checkbox"
-            :checked="!unchecked.has(item.orderItemId)"
-            @change="emit('pick', item.orderItemId, ($event.target as HTMLInputElement).checked)"
-          >
-          <span class="enc-number">{{ item.quantity }}× {{ item.name }}</span>
-        </label>
-        <StatusBadge
-          v-if="item.replacement"
-          label="Reposição"
-          phase="sourcing"
-        />
-        <p
-          v-if="item.choices.length > 0"
-          class="muted"
-        >
-          {{ choicesText(item.choices) }}
-        </p>
-        <p class="muted">
-          Pedido
-          <RouterLink
-            class="enc-code"
-            :to="{ name: 'order', params: { orderId: item.orderId } }"
-          >
-            {{ item.orderNumber }}
-          </RouterLink>{{ ' ' }}
+        <div class="what">
+          <label class="enc-check">
+            <input
+              type="checkbox"
+              :checked="!unchecked.has(item.orderItemId)"
+              @change="emit('pick', item.orderItemId, ($event.target as HTMLInputElement).checked)"
+            >
+            <span class="enc-number">{{ item.quantity }}× {{ item.name }}</span>
+          </label>
           <StatusBadge
-            v-if="item.outOfStock"
-            :label="outOfStockBadge"
+            v-if="item.replacement"
+            label="Reposição"
             phase="sourcing"
           />
+          <p
+            v-if="item.choices.length > 0"
+            class="muted choices"
+          >
+            {{ choicesText(item.choices) }}
+          </p>
+        </div>
+        <p class="fact">
+          <span class="caption">Pedido</span>{{ ' ' }}<span class="value">
+            <RouterLink
+              class="enc-code"
+              :to="{ name: 'order', params: { orderId: item.orderId } }"
+            >
+              {{ item.orderNumber }}
+            </RouterLink>{{ ' ' }}
+            <StatusBadge
+              v-if="item.outOfStock"
+              :label="outOfStockBadge"
+              phase="sourcing"
+            />
+          </span>
         </p>
-        <p class="muted">
-          Precisa chegar até {{ formatCivilDate(item.arrivalLimit) }}
+        <p class="fact">
+          <span class="caption">Precisa chegar até</span>{{ ' ' }}<span class="value enc-number">{{ formatCivilDate(item.arrivalLimit) }}</span>
         </p>
         <p
           v-if="item.cost"
-          class="muted"
+          class="fact"
         >
-          Custo (por unidade) <span class="enc-number">{{ formatMoney(item.cost.cents, item.cost.currency) }}</span>
+          <span class="caption">Custo (por unidade)</span>{{ ' ' }}<span class="value enc-number">{{ formatMoney(item.cost.cents, item.cost.currency) }}</span>
         </p>
       </li>
       <li
         v-for="line in restockLines"
         :key="line.lineId"
         class="line"
+        :class="{ 'line--off': unchecked.has(line.lineId) }"
       >
-        <label class="enc-check">
-          <input
-            type="checkbox"
-            :checked="!unchecked.has(line.lineId)"
-            @change="emit('pick', line.lineId, ($event.target as HTMLInputElement).checked)"
+        <div class="what">
+          <label class="enc-check">
+            <input
+              type="checkbox"
+              :checked="!unchecked.has(line.lineId)"
+              @change="emit('pick', line.lineId, ($event.target as HTMLInputElement).checked)"
+            >
+            <span class="enc-number">{{ line.quantity }}× {{ line.name }}</span>
+          </label>
+          <StatusBadge
+            :label="stockBadge"
+            phase="sourcing"
+          />
+          <p
+            v-if="line.choices.length > 0"
+            class="muted choices"
           >
-          <span class="enc-number">{{ line.quantity }}× {{ line.name }}</span>
-        </label>
-        <StatusBadge
-          :label="stockBadge"
-          phase="sourcing"
-        />
-        <p
-          v-if="line.choices.length > 0"
-          class="muted"
-        >
-          {{ choicesText(line.choices) }}
-        </p>
+            {{ choicesText(line.choices) }}
+          </p>
+        </div>
         <p
           v-if="line.cost"
-          class="muted"
+          class="fact fact--cost"
         >
-          Custo (por unidade) <span class="enc-number">{{ formatMoney(line.cost.cents, line.cost.currency) }}</span>
+          <span class="caption">Custo (por unidade)</span>{{ ' ' }}<span class="value enc-number">{{ formatMoney(line.cost.cents, line.cost.currency) }}</span>
         </p>
         <BaseButton
           class="remove"
@@ -154,21 +162,29 @@ const pickedCount = computed(
       </li>
     </ul>
 
-    <div class="actions">
-      <BaseButton
-        variant="quiet"
-        :disabled="pickedCount === 0"
-        :aria-expanded="preview !== null"
-        @click="emit('togglePreview')"
+    <div class="foot">
+      <p
+        class="picked enc-number"
+        aria-live="polite"
       >
-        Ver mensagem
-      </BaseButton>
-      <BaseButton
-        :disabled="pickedCount === 0 || sending"
-        @click="emit('send')"
-      >
-        Enviar pelo WhatsApp
-      </BaseButton>
+        {{ pickedCount }} de {{ total }} {{ total === 1 ? 'marcado' : 'marcados' }}
+      </p>
+      <div class="actions">
+        <BaseButton
+          variant="quiet"
+          :disabled="pickedCount === 0"
+          :aria-expanded="preview !== null"
+          @click="emit('togglePreview')"
+        >
+          Ver mensagem
+        </BaseButton>
+        <BaseButton
+          :disabled="pickedCount === 0 || sending"
+          @click="emit('send')"
+        >
+          Enviar pelo WhatsApp
+        </BaseButton>
+      </div>
     </div>
     <p
       v-if="error"
@@ -218,13 +234,14 @@ const pickedCount = computed(
 </template>
 
 <style scoped>
+/* Admin v2: a supplier is one sheet; its lines are rows with their facts in columns, so a desk reads across. */
 .card {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--enc-space-3);
   width: 100%;
   box-sizing: border-box;
-  padding: 16px;
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -233,14 +250,17 @@ const pickedCount = computed(
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 16px;
+  gap: var(--enc-space-1) var(--enc-space-4);
 }
 h2,
 p {
   margin: 0;
 }
 h2 {
-  font-size: 16px;
+  font-size: var(--enc-text-section, 19px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -248,30 +268,71 @@ h2 {
 .lines {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .line {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: var(--enc-space-1) var(--enc-space-4);
+  padding: var(--enc-space-3) 0;
+  border-top: 1px solid var(--enc-hairline);
+}
+/* A line left out of the send reads as set aside, while its box still says so. */
+.line--off .what .enc-number {
+  color: var(--enc-ink-secondary);
+  font-weight: 400;
+}
+.what {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--enc-hairline);
+  gap: var(--enc-space-1) var(--enc-space-3);
 }
-.line .muted {
+.choices {
   flex-basis: 100%;
   padding-left: 24px;
 }
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fact--cost {
+  grid-column: 4;
+}
+.caption {
+  color: var(--enc-ink-secondary);
+  font-size: 12px;
+}
+.value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--enc-space-1) var(--enc-space-2);
+}
 .remove {
-  margin-left: 24px;
+  grid-column: 3 / -1;
+  justify-self: end;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--enc-space-2) var(--enc-space-4);
+  padding-top: var(--enc-space-3);
+  border-top: 1px solid var(--enc-hairline);
 }
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--enc-space-2);
+}
+.picked {
+  color: var(--enc-ink-secondary);
 }
 .strong {
   font-weight: 600;
@@ -291,8 +352,8 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--enc-space-2);
+  padding: var(--enc-space-3);
   border-radius: var(--enc-radius-card);
   background: var(--enc-ground);
 }
@@ -304,15 +365,42 @@ pre {
   overflow-wrap: anywhere;
 }
 
-/* Phone: the actions fill the width, one under the other, 48 px tall (the buttons follow --enc-control-height). */
+/* Where the four columns stop fitting, the facts wrap under the item and keep their captions inline. */
+@media (max-width: 900px) {
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+  .fact {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--enc-space-1) var(--enc-space-2);
+    padding-left: 24px;
+  }
+  .fact--cost,
+  .remove {
+    grid-column: auto;
+  }
+  .remove {
+    justify-self: start;
+    margin-left: 24px;
+  }
+}
+
+/* Phone: a sheet keeps 14 px inside; the actions fill the width, one under the other, 48 px tall (the buttons follow --enc-control-height). */
 @media (max-width: 640px) {
   .card {
-    padding: 12px;
+    padding: 13px 14px;
+  }
+  .foot {
+    flex-direction: column;
+    align-items: stretch;
   }
   .actions > .enc-button {
     flex: 1 1 100%;
   }
-  .line .muted {
+  .fact {
     padding-left: 32px;
   }
   .remove {

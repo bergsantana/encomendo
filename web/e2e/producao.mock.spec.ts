@@ -161,6 +161,19 @@ test.describe('Produção with the API mocked', () => {
     await expect(page.getByRole('navigation', { name: 'Menu principal' }).getByRole('link', { name: 'Produção', exact: true })).toBeVisible()
   })
 
+  test('Quadro shows this week\'s capacity above the board and leads to Semanas', async ({ page }) => {
+    await mockProducao(page, 'owner')
+    await page.goto('/producao')
+
+    const panel = page.locator('section.capacity')
+    await expect(panel.getByRole('heading', { name: 'Capacidade desta semana' })).toBeVisible()
+    await expect(panel.getByText('12 de 40 unidades')).toBeVisible()
+    await expect(page.getByRole('article', { name: `2× ${mesa}` })).toBeVisible()
+    await panel.getByRole('button', { name: 'Ver as próximas semanas' }).click()
+    await expect(page).toHaveURL(/tab=semanas/)
+    await expect(page.locator('section.week')).toHaveCount(6)
+  })
+
   test('Semanas lists six weeks, this one first, with the capacity or the missing limit', async ({ page }) => {
     await mockProducao(page, 'owner')
     await page.goto('/producao')

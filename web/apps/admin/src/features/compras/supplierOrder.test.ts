@@ -97,8 +97,43 @@ describe('the pedido de compra screen', () => {
     expect(wrapper.get('h1').text()).toBe('Pedido de compra C-0012')
     expect(wrapper.text()).toContain('Couros Paulista')
     expect(wrapper.text()).toContain('Enviado em 27/11/2026 por Ana Souza')
-    expect(wrapper.text()).toContain('Prazo do fornecedor: Sem prazo')
+    expect(wrapper.get('.summary__promise').text()).toContain('Prazo do fornecedor')
+    expect(wrapper.get('.summary__promise .date').text()).toBe('Sem prazo')
     expect(wrapper.get('h1').element.parentElement?.textContent).toContain('Enviado')
+  })
+
+  it('leads with the promise, what is left to receive and the next steps, apart from the WhatsApp chat', async () => {
+    const order = supplierOrderAnswer()
+    const { wrapper } = await openOrder({ ...order, promisedDate: '2026-12-03', lines: order.lines.map((line, index) => ({ ...line, status: index === 0 ? ('received' as const) : ('sent' as const) })) }, 'admin')
+
+    expect(wrapper.get('.summary__promise').text()).toContain('Falta receber')
+    expect(wrapper.get('.summary__promise .remaining').text()).toBe('Falta receber 1 de 2 itens')
+    const next = wrapper.get('.summary__next')
+    expect(next.get('h2').text()).toBe('Próximo passo')
+    const actions = next.findAll('button').map((b) => b.text())
+    expect(actions).toEqual(expect.arrayContaining(['Marcar como em trânsito', 'Informar prazo']))
+    expect(actions).not.toContain('Abrir conversa no WhatsApp')
+    expect(wrapper.get('.enc-page-header').findAll('button').map((b) => b.text())).toEqual(['Abrir conversa no WhatsApp'])
+  })
+
+  it('makes "Marcar como em trânsito" the one primary action while a line is only sent, and "Receber itens" once all are on the way', async () => {
+    const receiver: Permission[] = [...buyer, 'receiving:write']
+    const sent = await openOrder(supplierOrderAnswer(), 'admin', receiver)
+    expect(button(sent.wrapper, 'Marcar como em trânsito').classes()).toContain('enc-button--primary')
+    expect(link(sent.wrapper, 'Receber itens').classes()).not.toContain('link-button--primary')
+    closeApps()
+
+    const order = supplierOrderAnswer()
+    const moving = await openOrder({ ...order, state: 'in_transit', lines: order.lines.map((line) => ({ ...line, status: 'in_transit' as const })) }, 'admin', receiver)
+    expect(link(moving.wrapper, 'Receber itens').classes()).toContain('link-button--primary')
+    expect(moving.wrapper.findAll('.summary__next button').map((b) => b.classes().includes('enc-button--primary'))).not.toContain(true)
+  })
+
+  it('says everything arrived once no line is open', async () => {
+    const order = supplierOrderAnswer()
+    const { wrapper } = await openOrder({ ...order, state: 'received', canUndo: false, lines: order.lines.map((line) => ({ ...line, status: 'received' as const })) })
+
+    expect(wrapper.get('.summary__promise .remaining').text()).toBe('Falta receber Tudo recebido')
   })
 
   it('opens the supplier chat with exactly the link the API sent', async () => {
@@ -202,7 +237,8 @@ describe('"Informar prazo"', () => {
     expect(sent).toEqual([{ url: '/promised-date', body: { version: 1, date: '2026-12-03', lines: [{ lineId: purchaseLine(2).id, date: '2026-12-05' }] } }])
     expect(wrapper.find('[role=dialog]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Prazo salvo. As datas previstas dos pedidos foram atualizadas.')
-    expect(wrapper.text()).toContain('Prazo do fornecedor: 03/12/2026')
+    expect(wrapper.get('.summary__promise').text()).toContain('Prazo do fornecedor')
+    expect(wrapper.get('.summary__promise .date').text()).toBe('03/12/2026')
     const previsto = wrapper.findAll('tbody tr').map((row) => row.get('td[data-label="Previsto"]').text())
     expect(previsto[0]).toContain('10/12/2026')
     expect(previsto[1]).toContain('12/12/2026')
@@ -263,7 +299,7 @@ describe('"Informar prazo"', () => {
     expect(wrapper.get('[role=alert]').text()).toContain('Outra pessoa alterou este pedido de compra. Recarregue para ver a versão atual.')
     server.use(http.get(path, () => HttpResponse.json({ ...supplierOrderAnswer(), version: 5, promisedDate: '2026-12-01' })))
     await button(wrapper, 'Recarregar').trigger('click')
-    await waitFor(() => expect(wrapper.text()).toContain('Prazo do fornecedor: 01/12/2026'))
+    await waitFor(() => expect(wrapper.get('.summary__promise .date').text()).toBe('01/12/2026'))
     expect(wrapper.text()).not.toContain('Outra pessoa alterou')
   })
 })

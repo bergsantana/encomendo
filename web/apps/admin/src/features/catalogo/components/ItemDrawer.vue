@@ -13,6 +13,7 @@ import { draftFromItem, emptyDraft, emptySupplier, type ItemDraft } from '../ite
 import { isSourcingMode, sourcingOptions } from '../labels'
 import AttributePicker from './AttributePicker.vue'
 import DiscardQuestion from './DiscardQuestion.vue'
+import FormGroup from './FormGroup.vue'
 import OptionsEditor from './OptionsEditor.vue'
 import PackageFields from './PackageFields.vue'
 import PhotosEditor from './PhotosEditor.vue'
@@ -173,165 +174,180 @@ defineExpose({
         class="fields"
         :disabled="!canWrite"
       >
-        <BaseInput
-          v-model="draft.name"
-          label="Nome"
-          :error="fieldErrors.name ?? null"
-        />
-        <div class="field">
-          <label :for="descriptionId">Descrição</label>
-          <textarea
-            :id="descriptionId"
-            v-model="draft.description"
-            rows="3"
-          />
-        </div>
-        <BaseSelect
-          v-model="draft.categoryId"
-          label="Categoria"
-          :options="categoryOptions"
-          :error="fieldErrors.categoryId ?? null"
-        />
-        <BaseSelect
-          :model-value="draft.sourcingMode"
-          label="Origem"
-          :options="modeOptions"
-          :error="fieldErrors.sourcingMode ?? null"
-          @update:model-value="chooseMode"
-        />
-        <PriceOnRequestField
-          v-model="draft.priceOnRequest"
-          :error="fieldErrors.priceOnRequest ?? null"
-        />
-        <BaseInput
-          v-if="!draft.priceOnRequest"
-          v-model="draft.price"
-          label="Preço"
-          inputmode="decimal"
-          :error="fieldErrors.price ?? null"
-        />
-        <div
-          v-if="asksDeposit"
-          class="asks-deposit"
+        <FormGroup
+          title="Identificação"
+          class="first"
         >
-          <label class="enc-check">
-            <input
-              v-model="draft.asksDeposit"
-              type="checkbox"
-              :disabled="!canWrite"
-              :aria-describedby="asksDepositHintId"
-            >
-            Pede sinal
-          </label>
-          <p
-            :id="asksDepositHintId"
-            class="hint"
-          >
-            Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede.
-          </p>
-        </div>
+          <BaseInput
+            v-model="draft.name"
+            label="Nome"
+            :error="fieldErrors.name ?? null"
+          />
+          <div class="field">
+            <label :for="descriptionId">Descrição</label>
+            <textarea
+              :id="descriptionId"
+              v-model="draft.description"
+              rows="3"
+            />
+          </div>
+          <BaseSelect
+            v-model="draft.categoryId"
+            label="Categoria"
+            :options="categoryOptions"
+            :error="fieldErrors.categoryId ?? null"
+          />
+          <AttributePicker
+            v-model="draft.attributeValueIds"
+            :attributes="attributes"
+          />
+        </FormGroup>
 
-        <template v-if="inHouse">
-          <BaseInput
-            v-model="draft.productionDays"
-            label="Dias de produção"
-            inputmode="numeric"
-            :error="fieldErrors.productionDays ?? null"
+        <FormGroup title="Origem e prazo">
+          <BaseSelect
+            :model-value="draft.sourcingMode"
+            label="Origem"
+            :options="modeOptions"
+            :error="fieldErrors.sourcingMode ?? null"
+            @update:model-value="chooseMode"
           />
-          <BaseInput
-            v-if="showCosts"
-            v-model="draft.productionCost"
-            label="Custo de produção"
-            inputmode="decimal"
-            :error="fieldErrors.productionCost ?? null"
-          />
-        </template>
-        <template v-else>
-          <SupplierFields
-            v-model="draft.main"
-            legend="Fornecedor"
-            supplier-label="Fornecedor principal"
-            :suppliers="suppliers"
-            :show-cost="showCosts"
-            :stored-costs="draft.stored.supplierCosts"
-            :errors="supplierErrors('main')"
-            :adding="newSupplierFor === 'main'"
-            :creating="addingSupplier"
-            :create-error="newSupplierFor === 'main' ? supplierError : null"
-            :create-field-errors="newSupplierFor === 'main' ? supplierFieldErrors : {}"
-            @start-new="startNew('main')"
-            @cancel-new="cancelNew('main')"
-            @create-supplier="(name, whatsapp) => emit('createSupplier', name, whatsapp)"
-          />
-          <SupplierFields
-            v-if="draft.backup !== null"
-            v-model="draft.backup"
-            legend="Fornecedor reserva"
-            supplier-label="Fornecedor reserva"
-            :suppliers="suppliers"
-            :show-cost="showCosts"
-            :stored-costs="draft.stored.supplierCosts"
-            :errors="supplierErrors('backup')"
-            :adding="newSupplierFor === 'backup'"
-            :creating="addingSupplier"
-            :create-error="newSupplierFor === 'backup' ? supplierError : null"
-            :create-field-errors="newSupplierFor === 'backup' ? supplierFieldErrors : {}"
-            @start-new="startNew('backup')"
-            @cancel-new="cancelNew('backup')"
-            @create-supplier="(name, whatsapp) => emit('createSupplier', name, whatsapp)"
-          >
-            <div>
-              <BaseButton @click="removeBackup">
-                Remover fornecedor reserva
+          <template v-if="inHouse">
+            <BaseInput
+              v-model="draft.productionDays"
+              label="Dias de produção"
+              inputmode="numeric"
+              :error="fieldErrors.productionDays ?? null"
+            />
+            <BaseInput
+              v-if="showCosts"
+              v-model="draft.productionCost"
+              label="Custo de produção"
+              inputmode="decimal"
+              :error="fieldErrors.productionCost ?? null"
+            />
+          </template>
+          <template v-else>
+            <SupplierFields
+              v-model="draft.main"
+              legend="Fornecedor"
+              supplier-label="Fornecedor principal"
+              :suppliers="suppliers"
+              :show-cost="showCosts"
+              :stored-costs="draft.stored.supplierCosts"
+              :errors="supplierErrors('main')"
+              :adding="newSupplierFor === 'main'"
+              :creating="addingSupplier"
+              :create-error="newSupplierFor === 'main' ? supplierError : null"
+              :create-field-errors="newSupplierFor === 'main' ? supplierFieldErrors : {}"
+              @start-new="startNew('main')"
+              @cancel-new="cancelNew('main')"
+              @create-supplier="(name, whatsapp) => emit('createSupplier', name, whatsapp)"
+            />
+            <SupplierFields
+              v-if="draft.backup !== null"
+              v-model="draft.backup"
+              legend="Fornecedor reserva"
+              supplier-label="Fornecedor reserva"
+              :suppliers="suppliers"
+              :show-cost="showCosts"
+              :stored-costs="draft.stored.supplierCosts"
+              :errors="supplierErrors('backup')"
+              :adding="newSupplierFor === 'backup'"
+              :creating="addingSupplier"
+              :create-error="newSupplierFor === 'backup' ? supplierError : null"
+              :create-field-errors="newSupplierFor === 'backup' ? supplierFieldErrors : {}"
+              @start-new="startNew('backup')"
+              @cancel-new="cancelNew('backup')"
+              @create-supplier="(name, whatsapp) => emit('createSupplier', name, whatsapp)"
+            >
+              <div>
+                <BaseButton @click="removeBackup">
+                  Remover fornecedor reserva
+                </BaseButton>
+              </div>
+            </SupplierFields>
+            <div v-else-if="canWrite">
+              <BaseButton @click="addBackup">
+                Adicionar fornecedor reserva
               </BaseButton>
             </div>
-          </SupplierFields>
-          <div v-else-if="canWrite">
-            <BaseButton @click="addBackup">
-              Adicionar fornecedor reserva
-            </BaseButton>
+          </template>
+        </FormGroup>
+
+        <FormGroup title="Preço">
+          <PriceOnRequestField
+            v-model="draft.priceOnRequest"
+            :error="fieldErrors.priceOnRequest ?? null"
+          />
+          <BaseInput
+            v-if="!draft.priceOnRequest"
+            v-model="draft.price"
+            label="Preço"
+            inputmode="decimal"
+            :error="fieldErrors.price ?? null"
+          />
+          <div
+            v-if="asksDeposit"
+            class="asks-deposit"
+          >
+            <label class="enc-check">
+              <input
+                v-model="draft.asksDeposit"
+                type="checkbox"
+                :disabled="!canWrite"
+                :aria-describedby="asksDepositHintId"
+              >
+              Pede sinal
+            </label>
+            <p
+              :id="asksDepositHintId"
+              class="hint"
+            >
+              Se nenhum item do pedido pede sinal, o pedido é confirmado ao ser feito. Se um pede, o pedido inteiro pede.
+            </p>
           </div>
-        </template>
+        </FormGroup>
 
-        <AttributePicker
-          v-model="draft.attributeValueIds"
-          :attributes="attributes"
-        />
+        <FormGroup>
+          <PackageFields
+            v-model="draft.package"
+            hint="Com a embalagem. Sem peso e medidas, o item não entra no cálculo por transportadora."
+            :errors="fieldErrors"
+          />
+        </FormGroup>
 
-        <PackageFields
-          v-model="draft.package"
-          hint="Com a embalagem. Sem peso e medidas, o item não entra no cálculo por transportadora."
-          :errors="fieldErrors"
-        />
-
-        <OptionsEditor
-          v-model="draft.options"
-          :can-write="canWrite"
-          :stock="draft.sourcingMode === 'stock'"
-          :errors="fieldErrors"
-        />
+        <FormGroup>
+          <OptionsEditor
+            v-model="draft.options"
+            :can-write="canWrite"
+            :stock="draft.sourcingMode === 'stock'"
+            :errors="fieldErrors"
+          />
+        </FormGroup>
       </fieldset>
 
-      <PhotosEditor
-        :photos="photos"
-        :saved="item !== null"
-        :can-write="canWrite"
-        :busy="photoBusy"
-        :error="photoError"
-        @add="(files) => emit('addPhotos', files)"
-        @cover="(photo) => emit('coverPhoto', photo)"
-        @remove="(photo) => emit('removePhoto', photo)"
-      />
-
-      <div class="enc-check">
-        <PublishedSwitch
-          :id="publishedId"
-          :checked="draft.published && !archived"
-          :disabled="!canWrite || archived"
-          @toggle="(published) => (draft.published = published)"
+      <FormGroup title="Na página da loja">
+        <PhotosEditor
+          :photos="photos"
+          :saved="item !== null"
+          :can-write="canWrite"
+          :busy="photoBusy"
+          :error="photoError"
+          @add="(files) => emit('addPhotos', files)"
+          @cover="(photo) => emit('coverPhoto', photo)"
+          @remove="(photo) => emit('removePhoto', photo)"
         />
-        <label :for="publishedId">Mostrar na página da loja</label>
-      </div>
+
+        <div class="enc-check">
+          <PublishedSwitch
+            :id="publishedId"
+            :checked="draft.published && !archived"
+            :disabled="!canWrite || archived"
+            @toggle="(published) => (draft.published = published)"
+          />
+          <label :for="publishedId">Mostrar na página da loja</label>
+        </div>
+      </FormGroup>
 
       <DiscardQuestion
         v-if="pending !== null"
@@ -396,6 +412,11 @@ defineExpose({
   margin: 0;
   padding: 0;
   border: 0;
+}
+/* The first group opens the form: no rule above it. */
+.fields > .first {
+  padding-top: 0;
+  border-top: 0;
 }
 .field {
   display: flex;

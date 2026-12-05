@@ -10,6 +10,7 @@ import { BaseButton, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
 
+import ListSheet from '../../../components/ListSheet.vue'
 import { usePermission } from '../../../composables/usePermission'
 import AttributesDialog from '../components/AttributesDialog.vue'
 import CatalogTabs from '../components/CatalogTabs.vue'
@@ -173,15 +174,16 @@ function coverPhoto(photo: Photo): void {
         @attributes="dialog = 'attributes'"
       />
 
-      <ItemsTable
-        v-if="items.length > 0"
-        :items="items"
-        :categories="categories"
-        :can-write="canWrite"
-        :publishing-id="publishingId"
-        @edit="store.openEdit($event)"
-        @publish="(item, published) => store.setPublished(item, published)"
-      />
+      <ListSheet v-if="items.length > 0">
+        <ItemsTable
+          :items="items"
+          :categories="categories"
+          :can-write="canWrite"
+          :publishing-id="publishingId"
+          @edit="store.openEdit($event)"
+          @publish="(item, published) => store.setPublished(item, published)"
+        />
+      </ListSheet>
       <p
         v-else-if="(loading || !loaded) && !error"
         class="muted"
@@ -281,13 +283,13 @@ function coverPhoto(photo: Photo): void {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--enc-space-4);
 }
 .panel {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--enc-space-4);
   width: 100%;
 }
 p {

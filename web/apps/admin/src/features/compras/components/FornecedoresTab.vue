@@ -10,6 +10,7 @@ import type { Supplier } from '@encomendo/api'
 import { BaseButton, PageToolbar } from '@encomendo/ui'
 import { onBeforeUnmount, useId } from 'vue'
 
+import ListSheet from '../../../components/ListSheet.vue'
 import { formatWhatsapp } from '../../../phone'
 
 defineProps<{
@@ -90,49 +91,48 @@ onBeforeUnmount(() => clearTimeout(timer))
       </template>
     </PageToolbar>
 
-    <table
-      v-if="suppliers.length > 0"
-      class="enc-cards enc-cards--rows enc-rows-linked"
-    >
-      <caption class="enc-visually-hidden">
-        Fornecedores da loja
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">
-            Fornecedor
-          </th>
-          <th scope="col">
-            WhatsApp
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          v-for="supplier in suppliers"
-          :key="supplier.id"
-        >
-          <th
-            scope="row"
-            class="enc-cards__title"
+    <ListSheet v-if="suppliers.length > 0">
+      <table class="enc-cards enc-cards--rows enc-rows-linked">
+        <caption class="enc-visually-hidden">
+          Fornecedores da loja
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">
+              Fornecedor
+            </th>
+            <th scope="col">
+              WhatsApp
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="supplier in suppliers"
+            :key="supplier.id"
           >
-            <button
-              type="button"
-              class="name enc-row-link"
-              @click="emit('open', supplier)"
+            <th
+              scope="row"
+              class="enc-cards__title"
             >
-              {{ supplier.name }}
-            </button>
-          </th>
-          <td
-            data-label="WhatsApp"
-            class="enc-cards__meta"
-          >
-            {{ formatWhatsapp(supplier.whatsappPhone) }}
-          </td>
-        </tr>
-      </tbody>
-    </table>
+              <button
+                type="button"
+                class="name enc-row-link"
+                @click="emit('open', supplier)"
+              >
+                {{ supplier.name }}
+              </button>
+            </th>
+            <td
+              data-label="WhatsApp"
+              class="enc-cards__meta"
+            >
+              {{ formatWhatsapp(supplier.whatsappPhone) }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </ListSheet>
     <p
       v-else-if="!loaded && !error"
       class="muted"
@@ -167,7 +167,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: 18px;
   width: 100%;
 }
 p {

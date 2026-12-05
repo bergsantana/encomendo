@@ -6,10 +6,11 @@
  * gets margin, because the API sends it to no one else.
  */
 import type { Photo } from '@encomendo/api'
-import { BaseButton } from '@encomendo/ui'
+import { BaseButton, PageToolbar } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { nextTick, onMounted, useTemplateRef } from 'vue'
 
+import ListSheet from '../../../components/ListSheet.vue'
 import { usePermission } from '../../../composables/usePermission'
 import KitDrawer from '../components/KitDrawer.vue'
 import KitsTable from '../components/KitsTable.vue'
@@ -106,7 +107,7 @@ function coverPhoto(photo: Photo): void {
       Tentar de novo
     </BaseButton>
 
-    <div class="toolbar">
+    <PageToolbar label="Filtros dos kits">
       <label class="archived enc-check">
         <input
           type="checkbox"
@@ -115,24 +116,28 @@ function coverPhoto(photo: Photo): void {
         >
         Mostrar arquivados
       </label>
-      <BaseButton
+      <template
         v-if="canWrite"
-        variant="primary"
-        class="new"
-        @click="store.openNewKit()"
+        #end
       >
-        Novo kit
-      </BaseButton>
-    </div>
+        <BaseButton
+          variant="primary"
+          @click="store.openNewKit()"
+        >
+          Novo kit
+        </BaseButton>
+      </template>
+    </PageToolbar>
 
-    <KitsTable
-      v-if="kits.length > 0"
-      :kits="kits"
-      :can-write="canWrite"
-      :publishing-id="publishingId"
-      @edit="store.openKit($event)"
-      @publish="(kit, published) => store.publishKit(kit, published)"
-    />
+    <ListSheet v-if="kits.length > 0">
+      <KitsTable
+        :kits="kits"
+        :can-write="canWrite"
+        :publishing-id="publishingId"
+        @edit="store.openKit($event)"
+        @publish="(kit, published) => store.publishKit(kit, published)"
+      />
+    </ListSheet>
     <p
       v-else-if="(loading || !loaded) && !error"
       class="muted"
@@ -206,27 +211,7 @@ p {
 .muted {
   color: var(--enc-ink-secondary);
 }
-.toolbar {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  width: 100%;
-}
 .archived {
   min-height: var(--enc-control-height, 32px);
-}
-.new {
-  margin-left: auto;
-}
-
-/* Phone: the checkbox and "Novo kit" each take a full row. */
-@media (max-width: 640px) {
-  .toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .new {
-    margin-left: 0;
-  }
 }
 </style>

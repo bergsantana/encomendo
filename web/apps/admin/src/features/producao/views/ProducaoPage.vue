@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * ProducaoPage is Produção: the tabs "Quadro" and "Semanas", the filter
- * "Todos" / "Minhas", the sheets "Com defeito" and "Escolher responsável",
+ * "Todos" / "Minhas", this week's capacity above the board it limits, the sheets "Com defeito" and "Escolher responsável",
  * and what the last move did. `?tab=` keeps the tab. Every role reads it
  * (`order:read`); only `production:write` sees the moves and only
  * `production:assign` chooses the responsável, and the API checks both again.
@@ -11,13 +11,14 @@
  * the screen was open, it says so and leads to Hoje.
  */
 import type { ProductionJob } from '@encomendo/api'
-import { BaseButton, PageHeader } from '@encomendo/ui'
+import { BaseButton, PageHeader, PageToolbar } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import CatalogTabs from '../../catalogo/components/CatalogTabs.vue'
 import AssigneeSheet from '../components/AssigneeSheet.vue'
+import CapacityPanel from '../components/CapacityPanel.vue'
 import DefectSheet from '../components/DefectSheet.vue'
 import ProductionBoard from '../components/ProductionBoard.vue'
 import WeeksView from '../components/WeeksView.vue'
@@ -80,6 +81,10 @@ watch(
   },
   { immediate: true },
 )
+
+// The capacity of this week sits above the board, so it is read with the board and again after every read of it
+// (a move changes the units a week uses). Semanas reads its own weeks when it is shown.
+watch(board, () => tab.value === 'quadro' && void store.loadWeeks(true))
 
 /** firstStage is where "Com defeito" sends a job back to. */
 const firstStage = computed(() => board.value?.stages[0]?.name ?? '')
@@ -178,25 +183,34 @@ function pick(member: { userId: string; name: string }): Promise<void> {
         aria-labelledby="tab-quadro"
         class="panel"
       >
-        <fieldset class="filter">
-          <legend class="enc-visually-hidden">
-            Filtrar os trabalhos
-          </legend>
-          <label
-            v-for="choice in filters"
-            :key="choice.value"
-            class="enc-check"
-          >
-            <input
-              type="radio"
-              :name="group"
-              :value="choice.value"
-              :checked="filter === choice.value"
-              @change="store.setFilter(choice.value)"
+        <CapacityPanel
+          v-if="weeks"
+          :weeks="weeks"
+          :can-configure="canConfigure"
+          @see-weeks="tab = 'semanas'"
+        />
+
+        <PageToolbar label="Filtros do quadro">
+          <fieldset class="filter">
+            <legend class="enc-visually-hidden">
+              Filtrar os trabalhos
+            </legend>
+            <label
+              v-for="choice in filters"
+              :key="choice.value"
+              class="enc-check"
             >
-            {{ choice.label }}
-          </label>
-        </fieldset>
+              <input
+                type="radio"
+                :name="group"
+                :value="choice.value"
+                :checked="filter === choice.value"
+                @change="store.setFilter(choice.value)"
+              >
+              {{ choice.label }}
+            </label>
+          </fieldset>
+        </PageToolbar>
 
         <div
           v-if="loadError"
@@ -292,7 +306,7 @@ function pick(member: { userId: string; name: string }): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
+  gap: var(--enc-space-4);
   min-width: 0;
 }
 p {
@@ -301,7 +315,7 @@ p {
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--enc-space-4);
   width: 100%;
   min-width: 0;
 }

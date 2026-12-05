@@ -16,6 +16,7 @@ import { useWordsStore } from '../../../words'
 import { draftFromKit, emptyKitDraft, type KitDraft, type SwapDiscount } from '../kitForm'
 import AttributePicker from './AttributePicker.vue'
 import DiscardQuestion from './DiscardQuestion.vue'
+import FormGroup from './FormGroup.vue'
 import KitItemsEditor from './KitItemsEditor.vue'
 import KitTotals from './KitTotals.vue'
 import PackageFields from './PackageFields.vue'
@@ -161,125 +162,135 @@ function run(action: 'cancel' | 'archive' | 'restore'): void {
         class="fields"
         :disabled="!canWrite"
       >
-        <BaseInput
-          v-model="draft.name"
-          label="Nome"
-          :error="fieldErrors.name ?? null"
-        />
-        <div class="field">
-          <label :for="descriptionId">Descrição</label>
-          <textarea
-            :id="descriptionId"
-            v-model="draft.description"
-            rows="3"
-          />
-        </div>
-        <PriceOnRequestField
-          v-model="draft.priceOnRequest"
-          :error="fieldErrors.priceOnRequest ?? null"
-        />
-        <BaseInput
-          v-if="!draft.priceOnRequest"
-          v-model="draft.price"
-          label="Preço do kit"
-          inputmode="decimal"
-          :error="fieldErrors.price ?? null"
-        />
-
-        <KitItemsEditor
-          v-model="draft.items"
-          :catalog-items="catalogItems"
-          :categories="categories"
-          :can-write="canWrite"
-          :errors="fieldErrors"
-        />
-
-        <fieldset class="swap">
-          <legend>Ao trocar um item</legend>
-          <div
-            v-for="mode in swapModes"
-            :key="mode.value"
-            class="mode"
-          >
-            <label class="enc-check">
-              <input
-                v-model="draft.swapDiscount"
-                type="radio"
-                :name="swapName"
-                :value="mode.value"
-                :aria-describedby="`${swapName}-${mode.value}`"
-              >
-              {{ mode.label }}
-            </label>
-            <p
-              :id="`${swapName}-${mode.value}`"
-              class="hint"
-            >
-              {{ mode.hint }}
-            </p>
-          </div>
-        </fieldset>
-
-        <BaseInput
-          v-model="draft.assemblyDays"
-          :label="`Dias de ${words.assembly}`"
-          inputmode="numeric"
-          :hint="defaultHint(defaultAssemblyDays)"
-          :error="fieldErrors.assemblyDays ?? null"
-        />
-        <BaseInput
-          v-model="draft.safetyMarginDays"
-          label="Margem de segurança (dias)"
-          inputmode="numeric"
-          :hint="defaultHint(defaultSafetyMarginDays)"
-          :error="fieldErrors.safetyMarginDays ?? null"
-        />
-
-        <KitTotals
-          :kit="kit"
-          :edited="edited"
-        />
-        <p
-          v-if="asksDeposit && kit !== null"
-          class="asks-deposit"
+        <FormGroup
+          title="Identificação"
+          class="first"
         >
-          {{ kit.asksDeposit ? 'Pede sinal: sim (um item do kit pede)' : 'Pede sinal: não' }}
-        </p>
+          <BaseInput
+            v-model="draft.name"
+            label="Nome"
+            :error="fieldErrors.name ?? null"
+          />
+          <div class="field">
+            <label :for="descriptionId">Descrição</label>
+            <textarea
+              :id="descriptionId"
+              v-model="draft.description"
+              rows="3"
+            />
+          </div>
+          <AttributePicker
+            v-model="draft.attributeValueIds"
+            :attributes="attributes"
+          />
+        </FormGroup>
 
-        <AttributePicker
-          v-model="draft.attributeValueIds"
-          :attributes="attributes"
-        />
+        <FormGroup>
+          <KitItemsEditor
+            v-model="draft.items"
+            :catalog-items="catalogItems"
+            :categories="categories"
+            :can-write="canWrite"
+            :errors="fieldErrors"
+          />
+          <fieldset class="swap">
+            <legend>Ao trocar um item</legend>
+            <div
+              v-for="mode in swapModes"
+              :key="mode.value"
+              class="mode"
+            >
+              <label class="enc-check">
+                <input
+                  v-model="draft.swapDiscount"
+                  type="radio"
+                  :name="swapName"
+                  :value="mode.value"
+                  :aria-describedby="`${swapName}-${mode.value}`"
+                >
+                {{ mode.label }}
+              </label>
+              <p
+                :id="`${swapName}-${mode.value}`"
+                class="hint"
+              >
+                {{ mode.hint }}
+              </p>
+            </div>
+          </fieldset>
+        </FormGroup>
 
-        <PackageFields
-          v-model="draft.package"
-          hint="Deixe em branco para usar os itens do kit."
-          extra-hint="Preencha só se o kit vai numa caixa só."
-          :errors="fieldErrors"
-        />
+        <FormGroup title="Preço e prazo">
+          <PriceOnRequestField
+            v-model="draft.priceOnRequest"
+            :error="fieldErrors.priceOnRequest ?? null"
+          />
+          <BaseInput
+            v-if="!draft.priceOnRequest"
+            v-model="draft.price"
+            label="Preço do kit"
+            inputmode="decimal"
+            :error="fieldErrors.price ?? null"
+          />
+          <BaseInput
+            v-model="draft.assemblyDays"
+            :label="`Dias de ${words.assembly}`"
+            inputmode="numeric"
+            :hint="defaultHint(defaultAssemblyDays)"
+            :error="fieldErrors.assemblyDays ?? null"
+          />
+          <BaseInput
+            v-model="draft.safetyMarginDays"
+            label="Margem de segurança (dias)"
+            inputmode="numeric"
+            :hint="defaultHint(defaultSafetyMarginDays)"
+            :error="fieldErrors.safetyMarginDays ?? null"
+          />
+          <KitTotals
+            :kit="kit"
+            :edited="edited"
+          />
+          <p
+            v-if="asksDeposit && kit !== null"
+            class="asks-deposit"
+          >
+            {{ kit.asksDeposit ? 'Pede sinal: sim (um item do kit pede)' : 'Pede sinal: não' }}
+          </p>
+        </FormGroup>
+
+        <FormGroup>
+          <PackageFields
+            v-model="draft.package"
+            hint="Deixe em branco para usar os itens do kit."
+            extra-hint="Preencha só se o kit vai numa caixa só."
+            :errors="fieldErrors"
+          />
+        </FormGroup>
       </fieldset>
 
-      <PhotosEditor
-        :photos="photos"
-        :saved="kit !== null"
-        subject="kit"
-        :can-write="canWrite"
-        :busy="photoBusy"
-        :error="photoError"
-        @add="(files) => emit('addPhotos', files)"
-        @cover="(photo) => emit('coverPhoto', photo)"
-        @remove="(photo) => emit('removePhoto', photo)"
-      />
-
-      <div class="enc-check">
-        <PublishedSwitch
-          :id="publishedId"
-          :checked="draft.published && !archived"
-          :disabled="!canWrite || archived"
-          @toggle="(published) => (draft.published = published)"
+      <FormGroup title="Na página da loja">
+        <PhotosEditor
+          :photos="photos"
+          :saved="kit !== null"
+          subject="kit"
+          :can-write="canWrite"
+          :busy="photoBusy"
+          :error="photoError"
+          @add="(files) => emit('addPhotos', files)"
+          @cover="(photo) => emit('coverPhoto', photo)"
+          @remove="(photo) => emit('removePhoto', photo)"
         />
-        <label :for="publishedId">Mostrar na página da loja</label>
-      </div>
+
+        <div class="enc-check">
+          <PublishedSwitch
+            :id="publishedId"
+            :checked="draft.published && !archived"
+            :disabled="!canWrite || archived"
+            @toggle="(published) => (draft.published = published)"
+          />
+          <label :for="publishedId">Mostrar na página da loja</label>
+        </div>
+      </FormGroup>
 
       <DiscardQuestion
         v-if="pending !== null"
@@ -340,6 +351,11 @@ function run(action: 'cancel' | 'archive' | 'restore'): void {
   padding: 0;
   border: 0;
 }
+/* The first group opens the form: no rule above it. */
+.fields > .first {
+  padding-top: 0;
+  border-top: 0;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -374,13 +390,14 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   margin: 0;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
+  padding: 0;
+  border: 0;
 }
 legend {
-  padding: 0 4px;
+  padding: 0;
+  margin-bottom: var(--enc-space-2);
   font-weight: 600;
 }
 .mode {

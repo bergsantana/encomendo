@@ -211,23 +211,37 @@ function alternativeLabel(item: ItemSummary): string {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* A component of the kit is one block with its own edge; its substitutions are indented under it, never boxed again. */
+.row {
   padding: 12px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
-  min-width: 0;
+}
+.swap {
+  padding-left: 12px;
+  border-left: 2px solid var(--enc-hairline);
 }
 .choices {
   max-height: 200px;
   overflow-y: auto;
 }
-div.choices {
-  padding: 0;
-  border: 0;
-}
 legend {
-  padding: 0 4px;
+  padding: 0;
+  margin-bottom: var(--enc-space-2);
   font-weight: 600;
+}
+/* The group's own legend is its heading, at the size of the group titles. */
+.items > legend {
+  margin-bottom: var(--enc-space-3);
+  font-size: 16px;
+}
+.row > legend {
+  padding: 0 4px;
 }
 .picker {
   display: flex;

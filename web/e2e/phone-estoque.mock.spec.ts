@@ -50,11 +50,12 @@ test.describe('Estoque at phone size, with the API mocked', () => {
       ...(await card.getByRole('button').all()),
     )
 
-    // The row shows "Entrada" and "Mais ações" side by side; the other four actions are thumb targets in its menu.
-    await expect(card.getByRole('button')).toHaveCount(2)
+    // The row shows "Entrada", "Movimentos" and "Mais ações"; the other three actions are thumb targets in its menu.
+    await expect(card.getByRole('button')).toHaveCount(3)
+    await expect(card.getByRole('button', { name: /^Movimentos/ })).toBeVisible()
     await card.getByRole('button', { name: /^Mais ações/ }).click()
     const menuItems = card.locator('.enc-action-menu__panel').getByRole('button')
-    await expect(menuItems).toHaveText(['Ajustar', 'Movimentos', 'Estoque mínimo', 'Repor estoque'])
+    await expect(menuItems).toHaveText(['Ajustar', 'Estoque mínimo', 'Repor estoque'])
     await expectThumbSized(48, ...(await menuItems.all()))
     await expectNoSideScroll(page)
     await card.getByRole('button', { name: /^Mais ações/ }).click()

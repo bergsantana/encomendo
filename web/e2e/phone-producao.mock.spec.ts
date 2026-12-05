@@ -107,6 +107,16 @@ test.describe('Produção at phone size, with the API mocked', () => {
     await expect(page.getByRole('status')).toHaveText(`Bruno Lima é o responsável por ${mesa}.`)
   })
 
+  test('Quadro shows the capacity of the week above the queue, with a thumb-sized way to Semanas', async ({ page }) => {
+    await mockProducao(page, 'owner')
+    await page.goto('/producao')
+
+    const panel = page.locator('section.capacity')
+    await expect(panel.getByText('12 de 40 unidades')).toBeVisible()
+    await expectThumbSized(56, panel.getByRole('button', { name: 'Ver as próximas semanas' }))
+    await expectNoSideScroll(page)
+  })
+
   test('Semanas fits the screen, with this week marked', async ({ page }) => {
     await mockProducao(page, 'owner')
     await page.goto('/producao?tab=semanas')

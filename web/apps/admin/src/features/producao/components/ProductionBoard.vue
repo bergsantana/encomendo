@@ -148,28 +148,29 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 .columns {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(280px, 1fr);
+  grid-auto-columns: minmax(250px, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: var(--enc-space-4);
   overflow-x: auto;
-  padding-bottom: 8px;
+  padding-bottom: var(--enc-space-2);
 }
+/* The columns stand on the ground and the job cards are the sheets (admin v2), so no sheet holds another. */
 .column {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--enc-space-2);
   min-width: 0;
-  padding: 8px;
-  border-radius: var(--enc-radius-card);
-  border: 1px solid var(--enc-hairline);
 }
 h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin: 0;
+  gap: var(--enc-space-2);
+  margin: 0 0 var(--enc-space-1);
+  padding-bottom: var(--enc-space-2);
+  border-bottom: 1px solid var(--enc-hairline);
   font-size: 1em;
+  font-weight: 600;
 }
 p {
   margin: 0;
@@ -248,10 +249,6 @@ p {
   .columns {
     display: block;
     overflow: visible;
-  }
-  .column {
-    padding: 0;
-    border: 0;
   }
   .column:not([data-selected='true']) {
     display: none;

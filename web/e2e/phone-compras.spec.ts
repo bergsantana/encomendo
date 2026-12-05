@@ -91,7 +91,7 @@ test.describe('Compras and Receber itens at phone size, against the real stack',
     await goTo(page, 'Compras', 'Compras')
     const card = page.getByRole('article', { name: bought.supplier })
     await expect(card.getByRole('checkbox', { name: `1× ${bought.item}` })).toBeChecked()
-    await expect(card.getByText(/Custo \(por unidade\)/)).toContainText(/180,00/)
+    await expect(card.locator('.fact').filter({ hasText: /Custo \(por unidade\)/ })).toContainText(/180,00/)
     await expectNoSideScroll(page)
     await expectThumbSized(48, card.getByRole('checkbox', { name: `1× ${bought.item}` }), card.getByRole('button', { name: 'Ver mensagem' }), card.getByRole('button', { name: 'Enviar pelo WhatsApp' }))
 

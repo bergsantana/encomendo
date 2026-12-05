@@ -40,6 +40,10 @@ test.describe('Catálogo against the real stack', () => {
 
     // A new item with a new supplier, a lead time and a cost.
     await page.getByRole('button', { name: 'Novo item' }).first().click()
+    // The form is grouped by what the owner decides: who it is, where it comes from, what it costs, what the page shows.
+    for (const group of ['Identificação', 'Origem e prazo', 'Preço', 'Na página da loja']) {
+      await expect(page.getByRole('heading', { name: group, exact: true, level: 3 })).toBeVisible()
+    }
     await page.getByLabel('Nome', { exact: true }).fill('Escapamento esportivo')
     await page.getByLabel('Preço', { exact: true }).fill('450,00')
     await page.getByLabel('Fornecedor principal', { exact: true }).selectOption({ label: 'Novo fornecedor' })

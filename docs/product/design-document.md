@@ -271,7 +271,7 @@ Drafted by Claude on 2026-11-26 for milestone 3, for the user to review (ADR 002
 - Empty catalog: "Nenhum item no catálogo ainda." with "Novo item". A search with no results: "Nenhum item encontrado."
 - An archived row shows "Arquivado" beside the name.
 
-**Item form** (drawer on the web, a full screen on the phone): title "Novo item" or "Editar item". While the item is read: "Carregando o item…".
+**Item form** (drawer on the web, a full screen on the phone): title "Novo item" or "Editar item". While the item is read: "Carregando o item…". The fields are grouped under headings, with no boxes (admin v2): "Identificação" (name, description, category, "Serve em"), "Origem e prazo", "Preço" and "Na página da loja" (photos and "Mostrar na página da loja"); "Peso e medidas" and "Opções do cliente" keep their own headings. The kit form groups "Identificação", "Itens do kit" (with "Ao trocar um item"), "Preço e prazo", "Peso e medidas" and "Na página da loja".
 
 - **Fields:**
   - "Nome";
@@ -578,7 +578,7 @@ Hoje · Pedidos · Compras · Catálogo · Clientes · Financeiro · Equipe · C
 
 - Title "Compras". Tabs "A comprar", "Enviadas", "Receber itens", "Fornecedores". While loading: "Carregando as compras…".
 - **A comprar:** one card per supplier, with its name, its WhatsApp and "{n} itens" ("1 item").
-  - Each line has a box (all checked at first), "{qtd}× {item}" with its choices ("Cor: Preto"), "Pedido P-0231" (opens the order) and "Precisa chegar até {data}". A replacement shows the badge "Reposição". For the Dono: "Custo (por unidade) {valor}".
+  - Each supplier is one white sheet (admin v2). Each line has a box (all checked at first), "{qtd}× {item}" with its choices ("Cor: Preto"), "Pedido P-0231" (opens the order) and "Precisa chegar até {data}" in columns beside the item, with the caption above each value on a desk and inline on a phone. A replacement shows the badge "Reposição". For the Dono: "Custo (por unidade) {valor}". A line left unchecked reads as set aside, and the sheet's footer counts the picks: "{n} de {m} marcados" ("1 de 1 marcado").
   - "Ver mensagem" shows the text the API built for the checked lines, with "Copiar mensagem". After copying: "Mensagem copiada."; if the browser refuses: "Não foi possível copiar a mensagem."
   - Refusals: "Algum item marcado já não está em A comprar. A lista foi atualizada; confira e envie de novo." (`item_not_to_buy`) and "Um pedido desta compra foi entregue ou cancelado. A lista foi atualizada; confira e envie de novo." (`order_closed`). "Enviar pelo WhatsApp" is a secondary button on each card, since a screen of several suppliers has no single primary action.
   - Button "Enviar pelo WhatsApp", with the hint "Os itens marcados ficam como Enviada ao fornecedor." "Marque ao menos um item."
@@ -594,7 +594,7 @@ Hoje · Pedidos · Compras · Catálogo · Clientes · Financeiro · Equipe · C
 
 ### Pedido de compra
 
-- Title "Pedido de compra C-0012", the supplier's name with "Abrir conversa no WhatsApp", "Enviado em {data} por {quem}". While loading: "Carregando as compras…". A pedido de compra that is not there: "Pedido de compra não encontrado."
+- Title "Pedido de compra C-0012" with its state badge beside it, the supplier's name and "Enviado em {data} por {quem}", and "Abrir conversa no WhatsApp" in the header (admin v2), apart from the pedido's own steps. One band under the title holds, on the left, "Prazo do fornecedor" as the big date ("Sem prazo" when there is none), "Falta receber {n} de {m} itens" ("Tudo recebido" when no line is open) and the supplier's "Código de rastreio"; on the right, "Próximo passo" with the actions: "Marcar como em trânsito" is the one primary action while a line is only sent, and "Receber itens" is once every line is on its way. The band stacks below 1100 px. While loading: "Carregando as compras…". A pedido de compra that is not there: "Pedido de compra não encontrado."
 - The dialogs are titled "Informar prazo", "Informar preço pago" and "Desfazer envio". A line already closed: "Esta linha já foi recebida ou cancelada. Recarregue para ver a situação atual."
 - **Itens:** table "Item", "Qtd", "Pedido", "Precisa chegar até", "Previsto", "Situação".
   - "Situação" names: "Enviada ao fornecedor", "Em trânsito", "Recebida", "Com defeito (reposição em Compras)", "Cancelada", "Avisar o fornecedor".
@@ -721,7 +721,7 @@ Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Clientes · 
   - Below the minimum: the badge "Estoque baixo" with its icon.
   - Empty: "Nenhum item em estoque ainda. Use Entrada para registrar o que você tem." A search with nothing: "Nenhum item encontrado."
   - Items whose "Separa o estoque" options changed show above the table under **"Revise o estoque"**: "{item}: as opções que separam o estoque mudaram. Ajuste esta contagem para zero e registre de novo nas variações certas."
-- Each row's actions (Dono, Admin): "Entrada" as a button, and "Mais ações" (named "Mais ações de {item}" for screen readers) which opens "Ajustar", "Movimentos", "Estoque mínimo" and "Repor estoque". The others see only "Movimentos", with no menu.
+- Each row's actions (Dono, Admin): "Entrada" and "Movimentos" as buttons beside the item, and "Mais ações" (named "Mais ações de {item}" for screen readers) which opens "Ajustar", "Estoque mínimo" and "Repor estoque". The others see only "Movimentos", with no menu. "Em estoque", "Reservado", "Disponível" and "Mínimo" sit together as labelled columns (inline, labelled, on a phone).
 - **Entrada** (sheet; full screen on the phone): "Item" (search the catalog's Estoque items), its split options as required choices, "Quantidade", "Observação" (hint "Opcional."), "Registrar entrada".
   - "Informe uma quantidade maior que zero." "Escolha {opção}."
   - After it: "Entrada registrada: {qtd}× {item}."
@@ -743,7 +743,7 @@ Hoje · Pedidos · Compras · Produção · Estoque · Catálogo · Clientes · 
 Workshop sizes: 18 px text, 56 px targets, a 64 px main button.
 
 - Hint: "Conte o que está na prateleira. Só as diferenças viram ajustes."
-- One row per item de estoque: name and choices, "Em estoque: {n}", field "Contado". Search "Buscar item".
+- One row per item de estoque: name and choices, "Em estoque: {n}", "Reservado: {n}" when something is reserved, field "Contado". Search "Buscar item".
 - Rows with a difference show "{+n | −n}". Button "Salvar contagem ({n} diferenças)". "Nenhuma diferença para salvar."
 - After it: "Contagem salva: {n} itens ajustados."
 - A row that moved meanwhile: "O estoque de {item} mudou durante a contagem. Confira de novo." The row shows its new "Em estoque" and keeps what was typed.
@@ -754,7 +754,7 @@ Workshop sizes: 18 px text, 56 px targets, a 64 px main button.
 Workshop sizes on the board and the job card.
 
 - Title "Produção". Tabs "Quadro" and "Semanas". While loading: "Carregando a produção…". Filter "Todos" / "Minhas".
-- **Quadro:** the columns "Na fila", one per stage, "Pronto", each with its count. On the phone, one column at a time, with the columns as tabs.
+- **Quadro:** opens with "Capacidade desta semana" ("{usado} de {capacidade} unidades", the week's dates and a bar; "Ver as próximas semanas" opens "Semanas"; with no capacity set it says there is no limit), then the columns "Na fila", one per stage, "Pronto", each with its count. On the phone, one column at a time, with the columns as tabs.
   - Each card shows "{qtd}× {item}", its choices, "Pedido P-0231", "Precisa chegar até {data}", "Previsto: {data}", and "Responsável: {nome}" or "Sem responsável". A late card shows "Pode atrasar" or "Atrasada" with its icon.
   - "Na fila" is ordered by when the order was released; hint "Os trabalhos entram na fila quando o cliente paga o sinal."
   - "Pronto" keeps a card until it is installed on the order screen.

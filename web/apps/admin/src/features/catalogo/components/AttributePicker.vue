@@ -50,13 +50,14 @@ function pick(valueId: string, event: Event): void {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   margin: 0;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
+  padding: 0;
+  border: 0;
 }
 legend {
-  padding: 0 4px;
+  padding: 0;
+  margin-bottom: var(--enc-space-1);
   font-weight: 600;
 }
 </style>
