@@ -142,7 +142,16 @@ func TestRestoreSubscription(t *testing.T) {
 		"suspended with no time":   period(billing.SubscriptionRecord{State: billing.StateSuspended, Plan: basicoMensal}),
 		"cancelled with no cancel": {State: billing.StateCancelled, Plan: basicoMensal},
 		"a half cancel":            period(billing.SubscriptionRecord{State: billing.StateActive, Plan: basicoMensal, Cancel: &billing.CancelFact{EffectiveOn: day(t, "2027-05-01")}}),
-		"half details":             {State: billing.StateTrialing, Plan: profissionalMensal, Details: billing.MaskedDetails{Name: "x"}, Terms: terms(t)},
+		"trial change on another day": {State: billing.StateTrialing, Plan: profissionalMensal, TrialEndsOn: day(t, "2026-12-15"),
+			Pending: &billing.PendingChange{Plan: basicoMensal, EffectiveOn: day(t, "2026-12-16")}},
+		"trial cancel on another day": {State: billing.StateTrialing, Plan: profissionalMensal, TrialEndsOn: day(t, "2026-12-15"),
+			Cancel: &billing.CancelFact{EffectiveOn: day(t, "2026-12-16"), By: dono, At: at(t, "2026-12-02")}},
+		"active change with no day":    period(billing.SubscriptionRecord{State: billing.StateActive, Plan: avancadoMensal, Pending: &billing.PendingChange{Plan: basicoMensal}}),
+		"active change before the end": period(billing.SubscriptionRecord{State: billing.StateActive, Plan: avancadoMensal, Pending: &billing.PendingChange{Plan: basicoMensal, EffectiveOn: day(t, "2027-04-20")}}),
+		"past due change with no day":  period(billing.SubscriptionRecord{State: billing.StatePastDue, Plan: avancadoMensal, GraceEndsOn: day(t, "2027-04-09"), Pending: &billing.PendingChange{Plan: basicoMensal}}),
+		"active cancel at its start":   period(billing.SubscriptionRecord{State: billing.StateActive, Plan: basicoMensal, Cancel: &billing.CancelFact{EffectiveOn: day(t, "2027-04-01"), By: dono, At: at(t, "2027-04-01")}}),
+		"cancelled choice with a day":  {State: billing.StateCancelled, Plan: basicoMensal, Cancel: cancel, Pending: pending},
+		"half details":                 {State: billing.StateTrialing, Plan: profissionalMensal, Details: billing.MaskedDetails{Name: "x"}, Terms: terms(t)},
 	}
 	for name, r := range bad {
 		r.Tenant, r.ID, r.Version = tenantID, testkit.NextID(), 1

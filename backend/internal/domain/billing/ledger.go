@@ -58,6 +58,17 @@ func (l ledger) openProration() bool {
 	return false
 }
 
+// prorationOn reports whether an upgrade's invoice, open or paid, starts on
+// day.
+func (l ledger) prorationOn(day shared.CivilDate) bool {
+	for _, inv := range l.invoices {
+		if inv.state != InvoiceStateVoid && inv.kind == InvoiceProration && inv.periodStart == day {
+			return true
+		}
+	}
+	return false
+}
+
 // open returns the open invoices.
 func (l ledger) open() []*Invoice {
 	var out []*Invoice

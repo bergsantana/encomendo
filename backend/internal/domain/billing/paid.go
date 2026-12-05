@@ -10,8 +10,8 @@ import (
 // (ADR 0049 sections 3 and 6). invoices are the subscription's others, as
 // for every transition.
 //
-//   - Active: nothing moves. A renewal paid while a cancel is pending
-//     moves the cancel to that period's end (C21).
+//   - Active: nothing moves. A renewal paid while a cancel, or a change it
+//     does not price, is pending moves it to that period's end (C10, C21).
 //   - Past due: back to active once no other invoice is overdue; else the
 //     grace runs from the next overdue one.
 //   - Suspended, a first or renewal invoice: it and the period are re-dated
@@ -47,12 +47,26 @@ func (s *Subscription) ApplyPaid(cat *Catalogue, inv *Invoice, invoices []*Invoi
 	case StatePastDue:
 		s.settleOverdue(l, today)
 	default:
-		if s.CancelPending() && inv.kind == InvoiceRenewal && inv.periodStart == s.periodEnd {
-			s.cancel.EffectiveOn = inv.periodEnd
-		}
+		s.deferPending(inv)
 	}
 	out.add(SubscriptionChanged{})
 	return out, nil
+}
+
+// deferPending moves a pending cancel, or a pending change the renewal did
+// not price, to the end of the next period when its renewal is paid: both
+// take effect at the end of the last paid period (C10, C21), and the
+// renewal was paid before the worker voided it.
+func (s *Subscription) deferPending(inv *Invoice) {
+	if inv.kind != InvoiceRenewal || inv.periodStart != s.periodEnd {
+		return
+	}
+	if s.CancelPending() {
+		s.cancel.EffectiveOn = inv.periodEnd
+	}
+	if s.pending != nil && s.pending.EffectiveOn == s.periodEnd && !s.pending.Plan.sameOffer(inv.plan) {
+		s.pending.EffectiveOn = inv.periodEnd
+	}
 }
 
 func (s *Subscription) accepts(inv *Invoice) bool {

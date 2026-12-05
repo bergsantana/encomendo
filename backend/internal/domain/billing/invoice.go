@@ -13,7 +13,8 @@ type InvoiceKind string
 
 // The kinds (ADR 0049 sections 2 to 4).
 const (
-	// InvoiceFirst is the first period after the trial, due on its last day.
+	// InvoiceFirst is the first period after the trial, due on the period's
+	// first day, which is the trial's end.
 	InvoiceFirst InvoiceKind = "first"
 	// InvoiceRenewal is a later period, issued RenewalLeadDays before it
 	// starts and due on its first day.

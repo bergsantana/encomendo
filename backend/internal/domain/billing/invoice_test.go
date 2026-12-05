@@ -3,7 +3,6 @@ package billing_test
 import (
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -70,7 +69,7 @@ func TestRestoreInvoice(t *testing.T) {
 		"open with a reason":  func(r *billing.InvoiceRecord) { r.State = billing.InvoiceStateOpen },
 		"paid with no time":   func(r *billing.InvoiceRecord) { r.State, r.VoidReason = billing.InvoiceStatePaid, "" },
 		"open with a paid time": func(r *billing.InvoiceRecord) {
-			r.State, r.VoidReason, r.PaidAt = billing.InvoiceStateOpen, "", time.Now()
+			r.State, r.VoidReason, r.PaidAt = billing.InvoiceStateOpen, "", at(t, "2027-04-02")
 		},
 		"version 0": func(r *billing.InvoiceRecord) { r.Version = 0 },
 		"no tenant": func(r *billing.InvoiceRecord) { r.Tenant = shared.TenantID{} },

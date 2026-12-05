@@ -63,7 +63,8 @@ type ChangeInput struct {
 // and cycle, ErrTrialNotStarted, ErrCancelPending while a cancel is
 // pending, ErrProrationOpen while an upgrade's invoice is open, and
 // ErrPlanUnchanged when to is the plan, or the change already marked, in
-// any version.
+// any version, and ErrUpgradedToday for a second upgrade with a proration
+// on the same day.
 func (s *Subscription) PreviewChange(cat *Catalogue, to PlanRef, invoices []*Invoice, now time.Time) (ChangePreview, error) {
 	price, err := cat.Current(to.Key, to.Cycle)
 	if err != nil || price.Ref != to {
@@ -119,6 +120,9 @@ func (s *Subscription) previewReactivation(price PlanPrice, l ledger, today shar
 }
 
 func (s *Subscription) previewUpgrade(cat *Catalogue, out ChangePreview, l ledger, today shared.CivilDate) (ChangePreview, error) {
+	if l.prorationOn(today) {
+		return ChangePreview{}, ErrUpgradedToday
+	}
 	from, err := cat.Price(s.plan)
 	if err != nil {
 		return ChangePreview{}, err

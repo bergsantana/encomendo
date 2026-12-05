@@ -21,6 +21,11 @@ var (
 	// no other change and no cancel until it is paid. 409
 	// billing_invoice_open.
 	ErrProrationOpen = fmt.Errorf("billing: a proration invoice is open: %w", shared.ErrConflict)
+	// ErrUpgradedToday means the plan was already upgraded today with a
+	// proration invoice: a second one would price the same days again and
+	// clash with the first (one proration per subscription and day). The
+	// Dono upgrades again the next day. It matches shared.ErrConflict.
+	ErrUpgradedToday = fmt.Errorf("billing: the plan was already upgraded today: %w", shared.ErrConflict)
 	// ErrCancelPending means a cancel is marked, so the plan can't change
 	// until the Dono keeps the subscription: 409 billing_cancel_pending.
 	ErrCancelPending = fmt.Errorf("billing: a cancel is pending: %w", shared.ErrConflict)
@@ -57,8 +62,12 @@ var (
 // Restore functions from the database and the catalogue from a migration's
 // seed, so these are bugs: they match no sentinel and the API answers 500.
 var (
+	// ErrInvalidCatalogue means the plan catalogue breaks a rule NewCatalogue
+	// checks: a broken seed.
 	ErrInvalidCatalogue = errors.New("billing: invalid plan catalogue")
-	ErrInvalidRecord    = errors.New("billing: invalid stored record")
+	// ErrInvalidRecord means a stored subscription, invoice or payment breaks
+	// a rule its Restore function checks: a broken row.
+	ErrInvalidRecord = errors.New("billing: invalid stored record")
 )
 
 // Field messages (docs/product/design-document.md, "Planos e assinatura").

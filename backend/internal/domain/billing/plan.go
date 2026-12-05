@@ -108,7 +108,7 @@ func (p PlanPrice) check() error {
 	switch {
 	case !p.Ref.valid():
 		return fmt.Errorf("%w: row %+v", ErrInvalidCatalogue, p.Ref)
-	case p.Price.Currency() != "BRL" || p.Price.Cents() < 1 || p.Price.Cents() > maxPriceCents:
+	case p.Price.Currency() != "BRL" || p.Price.Cents() < MinInvoiceCents || p.Price.Cents() > maxPriceCents:
 		return fmt.Errorf("%w: %v price %v", ErrInvalidCatalogue, p.Ref, p.Price)
 	case p.FeeBasisPoints < MinFeeBasisPoints || p.FeeBasisPoints > MaxFeeBasisPoints:
 		return fmt.Errorf("%w: %v rate %d", ErrInvalidCatalogue, p.Ref, p.FeeBasisPoints)
@@ -123,7 +123,8 @@ func (p PlanPrice) check() error {
 	return nil
 }
 
-// Catalogue is the plan catalogue, checked when built: every row valid,
+// Catalogue is the plan catalogue, checked when built: every row valid (a
+// price from MinInvoiceCents, the least Asaas takes, to R$ 1.000.000,00),
 // each (plan, cycle, version) once, all three plans in both cycles, one
 // rank per plan, and the ranks strictly rising from Básico to Avançado. A
 // price change is a new version of a row; the old one stays, because

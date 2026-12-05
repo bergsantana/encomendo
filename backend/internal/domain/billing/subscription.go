@@ -152,17 +152,27 @@ func (s *Subscription) stateRestorable() bool {
 	case StateTrialing:
 		started := !s.trialEndsOn.IsZero()
 		return s.periodStart.IsZero() && s.graceEndsOn.IsZero() && s.suspendedAt.IsZero() &&
-			(started || (s.pending == nil && s.cancel == nil)) && (s.pending == nil || s.cancel == nil)
+			(started || (s.pending == nil && s.cancel == nil)) && (s.pending == nil || s.cancel == nil) &&
+			(s.pending == nil || s.pending.EffectiveOn == s.trialEndsOn) &&
+			(s.cancel == nil || s.cancel.EffectiveOn == s.trialEndsOn)
 	case StateActive:
-		return hasPeriod && s.graceEndsOn.IsZero() && s.suspendedAt.IsZero() && (s.pending == nil || s.cancel == nil)
+		return hasPeriod && s.graceEndsOn.IsZero() && s.suspendedAt.IsZero() && (s.pending == nil || s.cancel == nil) &&
+			s.pendingAtPeriodEnd() && (s.cancel == nil || s.cancel.EffectiveOn.After(s.periodStart))
 	case StatePastDue:
-		return hasPeriod && !s.graceEndsOn.IsZero() && s.suspendedAt.IsZero() && s.cancel == nil
+		return hasPeriod && !s.graceEndsOn.IsZero() && s.suspendedAt.IsZero() && s.cancel == nil && s.pendingAtPeriodEnd()
 	case StateSuspended:
-		return hasPeriod && !s.suspendedAt.IsZero() && s.cancel == nil
+		return hasPeriod && !s.suspendedAt.IsZero() && s.cancel == nil && s.pendingAtPeriodEnd()
 	case StateCancelled:
-		return s.cancel != nil && s.graceEndsOn.IsZero()
+		return s.cancel != nil && s.graceEndsOn.IsZero() && (s.pending == nil || s.pending.EffectiveOn.IsZero())
 	}
 	return false
+}
+
+// pendingAtPeriodEnd reports whether a pending change, if any, applies at
+// the end of a paid period: the current one's end or later. Only the
+// reactivation choice of a cancelled subscription has no day.
+func (s *Subscription) pendingAtPeriodEnd() bool {
+	return s.pending == nil || onOrAfter(s.pending.EffectiveOn, s.periodEnd)
 }
 
 // TenantID returns the store.

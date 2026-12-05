@@ -16,11 +16,12 @@
 //     period ends.
 //   - A Subscription is trialing, active, past_due, suspended or cancelled,
 //     and moves only through its methods (transitions.go, paid.go,
-//     change.go, cancel.go, reconcile.go). One trial per store (Q4). At the trial's end the plan
-//     chosen applies, else Básico mensal (Q1). An invoice unpaid the day
-//     after its due date makes it past_due, and 7 days of grace later it is
-//     suspended. Periods are dates that payment never moves, except when a
-//     suspended or cancelled subscription is paid (re-dating, C8).
+//     change.go, cancel.go, reconcile.go). One trial per store (Q4). At the
+//     trial's end the plan chosen applies, else Básico mensal (Q1). An
+//     invoice unpaid the day after its due date makes it past_due, and 7
+//     days of grace later it is suspended. Periods are dates that payment
+//     never moves, except when a suspended or cancelled subscription is
+//     paid (re-dating, C8).
 //   - An upgrade applies at once with a proration by days (Prorate: rounded
 //     down, waived below R$ 5,00, plus the whole difference when the next
 //     period is already paid); a downgrade or a cycle change applies at the

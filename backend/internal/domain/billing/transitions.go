@@ -131,15 +131,14 @@ func (s *Subscription) cancelNow() Outcome {
 }
 
 // nextPlan returns the price the next period takes: the pending change's
-// plan when it applies at the period's end, else the current plan, at the
-// latest version of its plan and cycle (a store keeps its old price only
-// until its period ends, C2).
+// plan, at the version the Dono confirmed, when it applies at the period's
+// end; else the current plan at the latest version of its plan and cycle
+// (a store keeps its old price only until its period ends, C2).
 func (s *Subscription) nextPlan(cat *Catalogue) (PlanPrice, error) {
-	ref := s.plan
 	if s.pending != nil && s.pending.EffectiveOn == s.periodEnd {
-		ref = s.pending.Plan
+		return cat.Price(s.pending.Plan)
 	}
-	return cat.current(ref)
+	return cat.current(s.plan)
 }
 
 // renewalDue reports whether the next period's renewal should exist and
@@ -191,8 +190,11 @@ func (s *Subscription) issueRenewal(cat *Catalogue, invoiceID shared.ID, now tim
 // RollPeriod starts the next period on the current one's end, whether or
 // not its invoice is paid. A pending change that applies then becomes the
 // plan; a pending cancel that takes effect then cancels the subscription
-// instead (ADR 0049 section 5). The new period takes the plan of its
-// renewal invoice when one exists, else nextPlan. It returns
+// instead (ADR 0049 section 5). The new period takes nextPlan, or the
+// version its renewal invoice priced when that is the same plan and cycle
+// (an older price already paid). A renewal of another plan, issued or
+// paid before an upgrade or a change, never decides the plan: the upgrade
+// stays, and a pending change still applies. It returns
 // ErrInvalidMove unless active or past due, and ErrNotDue before the
 // period's end.
 func (s *Subscription) RollPeriod(cat *Catalogue, invoices []*Invoice, now time.Time) (Outcome, error) {
@@ -210,7 +212,7 @@ func (s *Subscription) RollPeriod(cat *Catalogue, invoices []*Invoice, now time.
 		return Outcome{}, err
 	}
 	to := next.Ref
-	if inv := s.ledger(invoices).period(s.periodEnd); inv != nil {
+	if inv := s.ledger(invoices).period(s.periodEnd); inv != nil && inv.plan.sameOffer(to) {
 		to = inv.plan
 	}
 	out := Outcome{Step: StepRoll}
