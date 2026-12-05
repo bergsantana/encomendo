@@ -3,12 +3,13 @@
  * OrdersView is Minhas encomendas at `/minhas-encomendas`, on a store page
  * and on `conta`: one card per order, newest first, with the store, the
  * number, the current step by its client label, the date or "Aguardando o
- * sinal" and "Falta R$ …". Tapping a card opens its tracking view. Not signed
+ * sinal" and "Falta R$ …". An order awaiting its payment at checkout (ADR 0046)
+ * shows "Aguardando pagamento" in place of the step and the date. Tapping a card opens its tracking view. Not signed
  * in goes to Entrar. "Seu nome" renames the account, "Sair" ends the
  * session and "Excluir minha conta" deletes the account, after asking: the
  * client then lands on Entrar with "Sua conta foi excluída.".
  */
-import { formatMoney, formatWeekdayDate } from '@encomendo/storefront'
+import { AwaitingPayment, formatMoney, formatWeekdayDate } from '@encomendo/storefront'
 import { BaseButton, BaseInput } from '@encomendo/ui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -102,8 +103,8 @@ function closeDelete(): void {
   deleteError.value = null
 }
 
-function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; deliveryDate?: string }): string | null {
-  if (order.cancelled) return null
+function dateWords(order: { awaitingDeposit: boolean; awaitingPayment?: boolean; cancelled: boolean; deliveryDate?: string }): string | null {
+  if (order.cancelled || order.awaitingPayment === true) return null
   if (order.awaitingDeposit) return 'Aguardando o sinal'
   return order.deliveryDate === undefined ? null : `Entrega prevista ${formatWeekdayDate(order.deliveryDate)}`
 }
@@ -218,7 +219,14 @@ function dateWords(order: { awaitingDeposit: boolean; cancelled: boolean; delive
                 :logo-url="logoSrc(order.store, slug)"
               />
               <span class="card__number enc-code">{{ order.number }}</span>
-              <span class="card__step">{{ order.cancelled ? 'Cancelado' : order.step }}</span>
+              <span
+                v-if="!order.cancelled && order.awaitingPayment"
+                class="card__step"
+              ><AwaitingPayment /></span>
+              <span
+                v-else
+                class="card__step"
+              >{{ order.cancelled ? 'Cancelado' : order.step }}</span>
               <span
                 v-if="dateWords(order)"
                 class="card__date"

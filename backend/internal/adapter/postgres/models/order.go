@@ -95,6 +95,36 @@ type Order struct {
 	DocumentCiphertext []byte  `gorm:"column:document_ciphertext;<-:create"`
 	DocumentKeyID      *string `gorm:"column:document_key_id;<-:create"`
 	DocumentDiffers    bool    `gorm:"column:document_differs;<-:create"`
+	// The checkout term (0040, ADR 0046): the state and the deadline are
+	// written with a store page order placed under "Pagar ao fazer o
+	// pedido", and only the state changes after (the deadline has no UPDATE
+	// grant); the late payment is written by an update only.
+	CheckoutState       *string    `gorm:"column:checkout_state"`
+	CheckoutExpiresAt   *time.Time `gorm:"column:checkout_expires_at;<-:create"`
+	CheckoutLatePayment *string    `gorm:"column:checkout_late_payment;<-:update"`
+}
+
+// CheckoutOf rebuilds a checkout term from its three columns, nil for
+// none.
+func CheckoutOf(state *string, expiresAt *time.Time, late *string) *order.Checkout {
+	if state == nil {
+		return nil
+	}
+	c := &order.Checkout{State: order.CheckoutState(*state), Late: order.LatePayment(deref(late))}
+	if expiresAt != nil {
+		c.ExpiresAt = expiresAt.UTC()
+	}
+	return c
+}
+
+// setCheckout writes c's three columns.
+func (m *Order) setCheckout(c *order.Checkout) {
+	if c == nil {
+		return
+	}
+	state, at := string(c.State), c.ExpiresAt.UTC()
+	m.CheckoutState, m.CheckoutExpiresAt = &state, &at
+	m.CheckoutLatePayment = optString(string(c.Late))
 }
 
 // TableName returns orders.
@@ -122,7 +152,8 @@ func OrderUpdate(m Order, version int) map[string]any {
 		"shipping_quoted_at": nilable(m.ShippingQuotedAt), "shipping_lines_key": nilable(m.ShippingLinesKey),
 		"shipping_fee_cents": nilable(m.ShippingFeeCents), "carrier_posted_at": nilable(m.CarrierPostedAt),
 		"carrier_delivered_at": nilable(m.CarrierDeliveredAt),
-		"version":              version, "updated_at": gorm.Expr("now()"),
+		"checkout_state":       nilable(m.CheckoutState), "checkout_late_payment": nilable(m.CheckoutLatePayment),
+		"version": version, "updated_at": gorm.Expr("now()"),
 	}
 }
 
@@ -312,6 +343,7 @@ func orderFromRecord(r order.Record) (Order, error) {
 	m.CarrierPostedAt, m.CarrierDeliveredAt = timeOrNil(r.CarrierPostedAt), timeOrNil(r.CarrierDeliveredAt)
 	m.DocumentDiffers = r.DocumentDiffers
 	m.setShipping(r.Terms.Shipping)
+	m.setCheckout(r.Checkout)
 	contact, err := marshalContact(r.Contact)
 	if err != nil {
 		return Order{}, err
@@ -506,6 +538,7 @@ func (m Order) toRecord() (order.Record, error) {
 	if r.ClientAccount, err = parseOptID[shared.ClientAccountID](m.ClientAccountID); err != nil {
 		return r, err
 	}
+	r.Checkout = CheckoutOf(m.CheckoutState, m.CheckoutExpiresAt, m.CheckoutLatePayment)
 	return r, nil
 }
 

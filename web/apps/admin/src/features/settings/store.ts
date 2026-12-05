@@ -17,7 +17,7 @@ import { api } from '../../api'
 import { type FieldCheck, useForm } from '../../composables/useForm'
 import { errorMessage, issuesByField } from '../../errorMessage'
 import { useStoreFeaturesStore } from '../../stores/storeFeatures'
-import { type DefaultsDraft, defaultsChecks, toUpdateRequest } from './defaultsForm'
+import { type DefaultsDraft, defaultsChecks, draftFromSettings, toUpdateRequest } from './defaultsForm'
 import {
   checkStages,
   hasIssues,
@@ -33,6 +33,7 @@ import {
 
 const conflictMessage = 'Outra pessoa alterou as configurações. Recarregue para ver a versão atual.'
 const fixTheFields = 'Confira os campos destacados.'
+const notApprovedMessage = 'A conta no Asaas ainda não foi aprovada.'
 const presetGoneMessage = 'Esta lista de status não está mais disponível. Recarregue para ver as listas atuais.'
 
 /**
@@ -177,9 +178,9 @@ export const useSettingsStore = defineStore('settings', () => {
     const withStages = draft.productionEnabled && saved !== null
     stageIssues.value = withStages ? checkStages(rows) : noIssues
     const stageCheck: FieldCheck[] = hasIssues(stageIssues.value) ? [['stages', '', fixTheFields]] : []
-    const settingsSaved = await defaults.attempt([...defaultsChecks(draft), ...stageCheck], { byCode: { version_conflict: conflictMessage, invalid: fixTheFields } }, async () => {
+    const settingsSaved = await defaults.attempt([...defaultsChecks(draft), ...stageCheck], { byCode: { version_conflict: conflictMessage, invalid: fixTheFields, account_not_approved: notApprovedMessage } }, async () => {
       try {
-        settings.value = await updateSettings(api, toUpdateRequest(draft, current.version))
+        settings.value = await updateSettings(api, toUpdateRequest(draft, current))
       } catch (failure) {
         defaultsConflict.value = failure instanceof ApiError && failure.code === 'version_conflict'
         throw failure
@@ -190,6 +191,35 @@ export const useSettingsStore = defineStore('settings', () => {
     defaultsNotice.value = 'Configurações salvas.'
     formKey.value += 1
     return true
+  }
+
+  /** payingChoice is true while the suggestion's "Ligar" or "Agora não" is being saved. */
+  const payingChoice = ref(false)
+  /** payingError is why a refused choice of "Pagar ao fazer o pedido" says; the suggestion shows it. */
+  const payingError = ref<string | null>(null)
+
+  /**
+   * choosePaysAtCheckout saves the answer to the suggestion at once ("Ligar"
+   * or "Agora não"): the settings as read, with only that switch changed.
+   * "Agora não" stores off, which ends the suggestion for good (ADR 0046).
+   */
+  async function choosePaysAtCheckout(on: boolean): Promise<boolean> {
+    const current = settings.value
+    if (current === null || payingChoice.value) return false
+    payingError.value = null
+    payingChoice.value = true
+    try {
+      const body = toUpdateRequest({ ...draftFromSettings(current), paysAtCheckout: on }, current)
+      settings.value = await updateSettings(api, { ...body, paysAtCheckout: on })
+      return true
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure
+      defaultsConflict.value = failure.code === 'version_conflict'
+      payingError.value = errorMessage(failure, { version_conflict: conflictMessage, account_not_approved: notApprovedMessage, invalid: fixTheFields })
+      return false
+    } finally {
+      payingChoice.value = false
+    }
   }
 
   return {
@@ -215,5 +245,8 @@ export const useSettingsStore = defineStore('settings', () => {
     reload,
     chooseWorkflow,
     saveDefaults,
+    payingChoice,
+    payingError,
+    choosePaysAtCheckout,
   }
 })

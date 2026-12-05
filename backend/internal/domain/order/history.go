@@ -120,6 +120,11 @@ type HistoryEntry struct {
 	// Alert is the alert an "alert" entry notes. "Pode atrasar" is staff
 	// data, like the whole history.
 	Alert schedule.Alert
+	// Checkout marks an entry about the payment at checkout (ADR 0046): the
+	// created entry of an order placed under it, the system's cancel after
+	// 24 hours, the owner's "Liberar sem o pagamento" and the system's
+	// refund of a payment made after the cancel.
+	Checkout bool
 }
 
 // CarrierEvent is the carrier's word a system move answers (ADR 0041). The

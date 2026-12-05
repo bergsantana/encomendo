@@ -371,6 +371,8 @@ type historyDetailJSON struct {
 	// 0033 has no event and reads posted (order.RestoredCarrierEvent).
 	CarrierEvent    string `json:"carrierEvent,omitempty"`
 	WithoutTracking bool   `json:"withoutTracking,omitempty"`
+	// Checkout marks an entry about the payment at checkout (ADR 0046).
+	Checkout bool `json:"checkout,omitempty"`
 }
 
 func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
@@ -382,7 +384,7 @@ func marshalHistoryDetail(e order.HistoryEntry) ([]byte, error) {
 		CustomerApproved: e.CustomerApproved, Ref: e.Ref, Stage: e.Stage, Alert: string(e.Alert),
 		Origin: string(e.Origin), Online: e.Online, Installments: e.Installments,
 		Carrier: string(e.Carrier), CarrierName: e.CarrierName, TrackingCode: e.TrackingCode,
-		CarrierEvent: string(e.CarrierEvent), WithoutTracking: e.WithoutTracking,
+		CarrierEvent: string(e.CarrierEvent), WithoutTracking: e.WithoutTracking, Checkout: e.Checkout,
 	}
 	if s := optID(e.Item); s != nil {
 		j.Item = *s
@@ -415,7 +417,7 @@ func unmarshalHistoryDetail(raw []byte, e *order.HistoryEntry) error {
 	e.Stage, e.Alert, e.Origin = j.Stage, schedule.Alert(j.Alert), order.Origin(j.Origin)
 	e.Online, e.Installments = j.Online, j.Installments
 	e.Carrier, e.CarrierName, e.TrackingCode = shipping.Carrier(j.Carrier), j.CarrierName, j.TrackingCode
-	e.CarrierEvent, e.WithoutTracking = order.CarrierEvent(j.CarrierEvent), j.WithoutTracking
+	e.CarrierEvent, e.WithoutTracking, e.Checkout = order.CarrierEvent(j.CarrierEvent), j.WithoutTracking, j.Checkout
 	if j.Item != "" {
 		if e.Item, err = parseID[shared.OrderItemID](j.Item); err != nil {
 			return err

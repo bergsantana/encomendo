@@ -163,6 +163,26 @@ func TestOrderRepository_Contract(t *testing.T) {
 			NewChargeAttempt: func(t *testing.T, tenant shared.TenantID, o shared.OrderID, installments int) (shared.ChargeID, shared.ChargeAttemptID) {
 				return seedChargeAttempt(t, s.DB(), tenant, o, "card", installments)
 			},
+			EnableCheckout: func(t *testing.T, tenant shared.TenantID) { enableCheckout(t, s.DB(), tenant) },
 		}
 	})
+}
+
+// enableCheckout turns tenant's "Pagar ao fazer o pedido" on with an
+// approved Asaas account, as the superuser (0040, ADR 0046).
+func enableCheckout(t *testing.T, db *sql.DB, tenant shared.TenantID) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := db.ExecContext(ctx, `UPDATE tenant_settings SET pays_at_checkout = true WHERE tenant_id = $1`, tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO payment_accounts (tenant_id, id, provider_account_id, wallet_id,
+		api_key_ciphertext, api_key_key_id, webhook_token_hash, account_ref, state, installment_cost, terms_version,
+		terms_accepted_by, terms_accepted_at)
+		VALUES ($1, gen_random_uuid(), 'acc_1', 'wallet_1', gen_random_bytes(60), 'k1', gen_random_bytes(32),
+			replace(gen_random_uuid()::text, '-', ''), 'approved', 'client', '2026-12-02', gen_random_uuid(), now())
+		ON CONFLICT (tenant_id) DO UPDATE SET state = 'approved'`, tenant.String())
+	if err != nil {
+		t.Fatal(err)
+	}
 }

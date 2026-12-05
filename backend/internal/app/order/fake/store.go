@@ -379,6 +379,10 @@ func ClientRecordOf(rec order.Record, wf workflow.Workflow, store apporder.Clien
 		Freight: rec.Terms.Freight, Discount: rec.Terms.Discount, DepositPercent: rec.Terms.DepositPercent,
 		DepositConfirmedCents: rec.DepositConfirmedCents, Linked: !rec.ClientAccount.IsZero(), CreatedAt: rec.CreatedAt,
 	}
+	if c := rec.Checkout; c != nil {
+		cc := *c
+		out.Checkout = &cc
+	}
 	if c := rec.Terms.Shipping; c != nil {
 		days := c.Option.Days
 		out.ShippingCarrierName, out.ShippingServiceName, out.ShippingDays = c.Option.CarrierName, c.Option.ServiceName, &days

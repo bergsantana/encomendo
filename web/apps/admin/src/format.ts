@@ -8,6 +8,20 @@ export function formatDate(iso: string, timeZone?: string): string {
 }
 
 /**
+ * formatDeadline shows when an unpaid order is cancelled by itself, "sábado,
+ * 14:35": the weekday and the hour of an instant in the store's time zone
+ * (viewer's when none is given). The deadline is a day away at most, so the
+ * weekday names it (ADR 0046). It is only displayed here.
+ */
+export function formatDeadline(iso: string, timeZone?: string): string {
+  const moment = new Date(iso)
+  if (Number.isNaN(moment.getTime())) return ''
+  const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone }).format(moment)
+  const time = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone }).format(moment)
+  return `${weekday}, ${time}`
+}
+
+/**
  * formatCivilDate shows a calendar day from the API ("2026-12-12", such as a
  * delivery date) as "12/12/2026". A civil day has no time zone, so it is
  * written as it came and never moved by the viewer's zone.

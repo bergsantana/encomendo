@@ -8,6 +8,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -40,10 +41,17 @@ type AttentionView struct {
 	Amount shared.Money
 	// Since is when the attempt was made.
 	Since time.Time
+	// OrderCancelled says, with AttentionToRefund, that the order was
+	// cancelled before the payment arrived: for an unpaid checkout order the
+	// system cancelled, "Pago depois do cancelamento: a devolução automática
+	// falhou. Devolva pelo Asaas." (ADR 0046).
+	OrderCancelled bool
 }
 
 // Attention lists the online payments Hoje shows as "A devolver" and
-// "Contestada", oldest first, for staff who run orders (order:write: the
+// "Contestada", oldest first, less the late payments of an unpaid checkout
+// order the system is refunding by itself, which Hoje shows only once Asaas
+// refused the refund (ADR 0046), for staff who run orders (order:write: the
 // Visualizador sees no Hoje needs). The Taxa do Encomendo is not in it.
 func (s *Service) Attention(ctx context.Context) ([]AttentionView, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
@@ -84,6 +92,9 @@ func attentionOf(c *charge.Charge, due OrderDue) []AttentionView {
 		kind := AttentionKind("")
 		switch a.State() {
 		case charge.AttemptToRefund:
+			if due.expired() && due.Checkout.Late != order.LateToRefund {
+				continue // the system refunds it
+			}
 			kind = AttentionToRefund
 		case charge.AttemptContested:
 			kind = AttentionContested
@@ -92,7 +103,7 @@ func attentionOf(c *charge.Charge, due OrderDue) []AttentionView {
 		}
 		rows = append(rows, AttentionView{
 			Charge: c.ID(), Attempt: a.ID(), Order: c.Order(), Number: due.Number, CustomerName: due.CustomerName, Kind: kind, Amount: a.Price().Amount,
-			Since: a.CreatedAt(),
+			Since: a.CreatedAt(), OrderCancelled: kind == AttentionToRefund && due.Cancelled,
 		})
 	}
 	return rows

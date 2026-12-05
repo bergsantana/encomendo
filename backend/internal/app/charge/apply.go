@@ -41,6 +41,13 @@ type ForSystem interface {
 	// money the provider accepted and could still give back or lose, for
 	// the daily read-back of refunds and chargebacks.
 	Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]string, error)
+	// ExpireCheckouts cancels the store's orders still awaiting their
+	// checkout payment past their deadline, after cancelling their open
+	// Cobranças at Asaas (ADR 0046 section 4), and returns how many.
+	ExpireCheckouts(ctx context.Context, tenant shared.TenantID, limit int) (int, error)
+	// GiveUpLateRefund falls back to "A devolver" for the late payment of a
+	// webhook event the inbox gave up on, so its refund never vanishes.
+	GiveUpLateRefund(ctx context.Context, tenant shared.TenantID, ev WebhookEvent) error
 }
 
 var _ ForSystem = (*Service)(nil)
@@ -77,6 +84,14 @@ const (
 	OutcomeContestLost Outcome = "contest_lost"
 	// OutcomeCancelled: the attempt's payment expired or was deleted unpaid.
 	OutcomeCancelled Outcome = "cancelled"
+	// OutcomeLateRefund: the payment came after the system cancelled its
+	// unpaid checkout order, and the worker asks Asaas to refund it whole
+	// (ADR 0046 section 4). ApplyPayment returns OutcomeLateRefunding once
+	// Asaas took the request, or OutcomeToRefund when it refused for good.
+	OutcomeLateRefund Outcome = "late_refund"
+	// OutcomeLateRefunding: Asaas took the automatic refund of a late
+	// payment.
+	OutcomeLateRefunding Outcome = "late_refunding"
 )
 
 // ApplyResult is what ApplyPayment did and to what.
@@ -169,6 +184,9 @@ func (s *Service) ApplyPayment(ctx context.Context, tenant shared.TenantID, prov
 	})
 	if err != nil {
 		return ApplyResult{}, err
+	}
+	if res.Outcome == OutcomeLateRefund {
+		return s.refundLate(ctx, tenant, res, facts.key)
 	}
 	if res.Outcome == OutcomeRecorded {
 		for _, r := range pending {
@@ -292,6 +310,8 @@ func (s *Service) applyPaid(ctx context.Context, c *charge.Charge, a charge.Atte
 		if recorded {
 			return OutcomeUnchanged, nil
 		}
+	case charge.AttemptToRefund:
+		return s.lateAgain(ctx, c, a)
 	default:
 		return OutcomeUnchanged, nil
 	}
@@ -300,7 +320,9 @@ func (s *Service) applyPaid(ctx context.Context, c *charge.Charge, a charge.Atte
 	}
 	payment, err := s.record(ctx, c, a, f)
 	switch {
-	case errors.Is(err, order.ErrPaymentExceedsDue), errors.Is(err, order.ErrOrderClosed):
+	case errors.Is(err, order.ErrOrderClosed):
+		return s.toRefundClosed(ctx, c, a)
+	case errors.Is(err, order.ErrPaymentExceedsDue):
 		return OutcomeToRefund, c.MarkToRefund(a.ID())
 	case err != nil:
 		return OutcomeUnchanged, err
@@ -373,6 +395,11 @@ func (s *Service) applyRefund(ctx context.Context, c *charge.Charge, a charge.At
 	if recorded {
 		if _, err := s.d.Orders.RefundOnlinePayment(ctx, c.TenantID(), c.Order(), payment, amount, s.d.Clock.Now()); err != nil {
 			return OutcomeUnchanged, fmt.Errorf("refund the order payment: %w", err)
+		}
+	} else if whole {
+		// A late payment goes back whole (ADR 0046): only then is it refunded.
+		if err := s.lateRefunded(ctx, c, a, amount); err != nil {
+			return OutcomeUnchanged, err
 		}
 	}
 	if whole {
@@ -466,8 +493,15 @@ func (s *Service) cancelBySystem(ctx context.Context, tenant shared.TenantID, id
 	if err != nil {
 		return false, err
 	}
+	return s.closeBySystem(ctx, tenant, id)
+}
+
+// closeBySystem cancels, in the store, an open charge whose attempts were
+// cancelled at Asaas, with the system's note and event, and reports whether
+// it did: one paid or closed meanwhile is left as it is.
+func (s *Service) closeBySystem(ctx context.Context, tenant shared.TenantID, id shared.ChargeID) (bool, error) {
 	cancelled := false
-	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		c, err := s.d.Charges.ByID(ctx, tenant, id)
 		if err != nil {
 			return err

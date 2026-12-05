@@ -43,7 +43,10 @@ type pendingRow struct {
 	FBC        *string   `gorm:"column:fbc"`
 }
 
-// Pending implements appads.ConversionQueue. The contact is what the
+// Pending implements appads.ConversionQueue. An order placed under "Pagar
+// ao fazer o pedido" holds its Purchase until its payment is recorded or the
+// owner releases it, and an expired one never sends it (ADR 0046 section
+// 8; ExpireCheckout drops it). The contact is what the
 // client typed on the store page: the e-mail (the order's placed contact)
 // and the WhatsApp the source keeps for 7 days; never the name, the
 // document or the address, and never the customers table, which a system
@@ -64,6 +67,7 @@ func (*ConversionQueue) Pending(ctx context.Context, limit int) ([]appads.Pendin
 		JOIN order_ad_sources s ON s.tenant_id = c.tenant_id AND s.order_id = c.order_id
 		JOIN orders o ON o.tenant_id = c.tenant_id AND o.id = c.order_id
 		WHERE c.tenant_id = ? AND c.sent_at IS NULL AND c.dropped_at IS NULL AND s.stopped_at IS NULL
+		  AND o.checkout_state IS DISTINCT FROM 'awaiting' AND o.checkout_state IS DISTINCT FROM 'expired'
 		ORDER BY c.event_at, c.id LIMIT ?`, tenant.String(), limit).Scan(&rows).Error
 	if err != nil {
 		return nil, wrap("read the queued conversions", err)

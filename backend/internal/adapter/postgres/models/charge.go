@@ -310,19 +310,22 @@ type ChargeLog struct {
 	AmountCents *int64    `gorm:"column:amount_cents"`
 	Currency    string    `gorm:"column:currency"`
 	At          time.Time `gorm:"column:at"`
+	// AttemptID names the attempt of a refund the system asked (0040, ADR
+	// 0046); null otherwise.
+	AttemptID *string `gorm:"column:attempt_id"`
 }
 
 // TableName returns charge_log.
 func (ChargeLog) TableName() string { return "charge_log" }
 
 // ChargeLogColumns reads a charge_log row into ChargeLog.
-const ChargeLogColumns = "tenant_id, id, charge_id, kind, by_user, amount_cents, currency, at"
+const ChargeLogColumns = "tenant_id, id, charge_id, kind, by_user, amount_cents, currency, at, attempt_id"
 
 // ChargeLogFromNote returns the row of a note.
 func ChargeLogFromNote(tenant shared.TenantID, n appcharge.Note) ChargeLog {
 	row := ChargeLog{
 		TenantID: tenant.String(), ID: n.ID.String(), ChargeID: n.Charge.String(), Kind: string(n.Kind), ByUser: optID(n.By),
-		Currency: appcharge.Currency, At: n.At.UTC(),
+		Currency: appcharge.Currency, At: n.At.UTC(), AttemptID: optID(n.Attempt),
 	}
 	if n.Kind == appcharge.NoteRefundRequested {
 		cents := n.Amount.Cents()
@@ -343,6 +346,11 @@ func (m ChargeLog) ToNote() (appcharge.Note, error) {
 	}
 	if m.ByUser != nil {
 		if n.By, err = parseID[shared.UserID](*m.ByUser); err != nil {
+			return n, err
+		}
+	}
+	if m.AttemptID != nil {
+		if n.Attempt, err = parseID[shared.ChargeAttemptID](*m.AttemptID); err != nil {
 			return n, err
 		}
 	}

@@ -152,6 +152,11 @@ type PaymentSpec struct {
 // kind or method or an amount that is not above zero, and
 // ErrPaymentExceedsDue for an amount above the balance due.
 func (o *Order) RecordPayment(s PaymentSpec) (depositConfirmed bool, err error) {
+	if o.AwaitsCheckout() {
+		// Only the system records the checkout payment, from Asaas: a
+		// payment to the manual PIX key can't be enforced (ADR 0046 answer 2).
+		return false, ErrAwaitingCheckout
+	}
 	if err := o.admit(s); err != nil {
 		return false, err
 	}

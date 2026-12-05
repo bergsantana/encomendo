@@ -728,7 +728,8 @@ paths:
       description: |
         Needs `settings:write` (owner). Send every field, with the `version`
         you read. The status workflow is chosen elsewhere (milestone 4) and
-        the currency is fixed.
+        the currency is fixed. `paysAtCheckout: true` without an approved
+        Asaas account is `409 account_not_approved` (ADR 0046).
       security:
         - bearerAuth: []
       requestBody:
@@ -751,7 +752,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          $ref: "#/components/responses/VersionConflict"
+          $ref: "#/components/responses/SettingsConflict"
         "429":
           $ref: "#/components/responses/RateLimited"
         "5XX":
@@ -2752,6 +2753,10 @@ paths:
         a draft or awaiting-deposit status. The release date becomes today,
         and the items' dates and the delivery date count from it, as a paid
         deposit would.
+
+        On an order awaiting its payment at checkout this is "Liberar sem o
+        pagamento" (ADR 0046): `checkout.state` becomes `released`, the order
+        enters the flow, and the client pays later, directly to the store.
       security:
         - bearerAuth: []
       parameters:
@@ -3050,7 +3055,10 @@ paths:
       description: |
         Needs `order:manage` (owner, admin). Any time before it is handed
         over (`409 order_closed` after). Payments stay as recorded; a refund
-        happens outside Encomendo.
+        happens outside Encomendo. An order awaiting its payment at checkout
+        may be cancelled too (ADR 0046); the system cancels it by itself 24
+        hours after it was placed, with the reason "Não foi pago em 24
+        horas." and no author.
       security:
         - bearerAuth: []
       parameters:
@@ -4711,7 +4719,9 @@ paths:
       summary: Monte o seu's live total, sinal and ready-by date.
       description: |
         Public; saves nothing. The terms are the store's: its deposit
-        percent, assembly days and safety margin. The client sends none, and
+        percent, assembly days and safety margin. `minimum` and
+        `belowMinimum` carry the store page's minimum order (ADR 0046), and
+        `checkout` what "Pagar ao fazer o pedido" asks at once. The client sends none, and
         never sees the days apart, only `readyBy`, counted as if the sinal
         were paid today. A delivery shows `freightToAgree` ("Frete a
         combinar"); the frete is never in the total or the sinal. A stock
@@ -4752,7 +4762,27 @@ paths:
       description: |
         Public. The order starts at the first "awaiting the sinal" status of
         the store's list and waits for staff to record the sinal, whatever
-        "Liberar compras antes do sinal" says (ADR 0033). The customer is
+        "Liberar compras antes do sinal" says (ADR 0033).
+
+        **Pedido mínimo** (ADR 0046). The items, the frete left out, must
+        add up to at least `StoreQuote.minimum` (R$ 5,00) on every store
+        page order; below it nothing is saved and the answer is `400
+        below_minimum` ("O pedido mínimo é R$ 5,00.") with the `quote`.
+
+        **"Pagar ao fazer o pedido"** (ADR 0046). While the store's option
+        is on and its Asaas account approved, the order is placed waiting
+        for that payment: the answer
+        carries `checkout` and no `pix`, and the page goes straight to the
+        payment block (`getStorePayment`). Until the system records the
+        payment from Asaas, the order is "Aguardando pagamento": it is not
+        released, even with no sinal due, nothing is bought, reserved or
+        produced, Hoje does not list it, and the staff e-mail waits for the
+        payment. The system cancels it 24 hours after it was placed ("Não
+        foi pago em 24 horas."). A payment Asaas confirms after that cancel
+        is refunded whole by the system. Its Meta `Purchase` event, when
+        measured, is queued at the payment, not now.
+
+        The customer is
         found by WhatsApp phone or created; the answer never carries what
         the store knows about that customer.
 
@@ -4826,7 +4856,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorePlacedOrder"
         "400":
-          $ref: "#/components/responses/ClientInvalid"
+          $ref: "#/components/responses/StoreOrderInvalid"
         "401":
           $ref: "#/components/responses/StoreUnauthenticated"
         "404":
@@ -9876,10 +9906,15 @@ components:
     OrderScope:
       name: scope
       in: query
-      description: "`active`: neither handed over nor cancelled (an Enviado order, phase `shipped`, is active)."
+      description: |
+        `active`: neither handed over nor cancelled (an Enviado order, phase
+        `shipped`, is active), nor awaiting its payment at checkout.
+        `awaiting_payment`: only the store page orders still awaiting their
+        payment at checkout, the chip "Aguardando pagamento" (ADR 0046).
+        `all` includes them.
       schema:
         type: string
-        enum: [active, handed_over, cancelled, all]
+        enum: [active, awaiting_payment, handed_over, cancelled, all]
         default: active
     CustomerFilter:
       name: customerId
@@ -10102,6 +10137,16 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    SettingsConflict:
+      description: |
+        `version_conflict`: someone saved first; reload and apply the change
+        again. `account_not_approved`: "Pagar ao fazer o pedido" needs the
+        store's Asaas account approved ("A conta no Asaas ainda não foi
+        aprovada."; ADR 0046).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     RateLimited:
       description: "`rate_limited`: too many attempts. Wait `Retry-After` seconds."
       headers:
@@ -10192,6 +10237,11 @@ components:
         - `item_moved_by_production`: with Produção on, an in-house item
           moves on the production board; on the order only `ready →
           installed` (ADR 0032).
+        - `awaiting_checkout_payment`: the order waits for its client's
+          payment at checkout (ADR 0046); only cancelling, "Liberar sem o
+          pagamento" and a new tracking link are accepted ("Este pedido
+          aguarda o pagamento do cliente. Libere sem o pagamento ou
+          cancele.").
 
         The shipping codes (ADR 0038):
 
@@ -10398,6 +10448,17 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/StoreProblem"
+    StoreOrderInvalid:
+      description: |
+        `invalid`: the input breaks a rule; `errors` lists the fields.
+        `below_minimum`: the items add up to less than the store page's
+        minimum order ("O pedido mínimo é R$ 5,00."); `quote` has the values
+        as they are now, and nothing was saved (ADR 0046). A closed problem
+        (`StoreProblem`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/StoreProblem"
     ClientRateLimited:
       description: "`rate_limited`: too many attempts. Wait `Retry-After` seconds. A closed problem (`StoreProblem`)."
       headers:
@@ -10461,6 +10522,9 @@ components:
         - `charge_not_open`: the Cobrança is no longer open.
         - `charge_already_paid`: another attempt of it was paid first.
         - `charge_state`: the payment holds no money to give back.
+        - `awaiting_checkout_payment`: the order waits for its client's
+          payment at checkout, which the store page asks; staff do not
+          create a Cobrança for it (ADR 0046).
       content:
         application/problem+json:
           schema:
@@ -10773,6 +10837,7 @@ components:
             - template_in_use
             - campaign_sending
             - audience_changed
+            - awaiting_checkout_payment
         detail:
           type: string
         instance:
@@ -11191,6 +11256,27 @@ components:
             update, leaving it out keeps the stored value, so a client that
             does not know it never stops a store asking for a sinal. It needs
             no Asaas account.
+        paysAtCheckout:
+          type: boolean
+          description: |
+            "Pagar ao fazer o pedido" (ADR 0046). On, a store page order is
+            paid online when it is placed: the sinal when one is due, else
+            the whole order with the frete. Until it is paid it is
+            "Aguardando pagamento", enters no work, and the system cancels it
+            after 24 hours. Store page orders only; staff orders never take
+            it.
+
+            - Answered false when the store never chose (stored null); then
+              `paysAtCheckoutSuggested` may be true.
+            - Turning it on needs the store's Asaas account approved
+              (`paysAtCheckoutAvailable`), else `409 account_not_approved`.
+              An account that stops being approved pauses it without
+              changing what is stored.
+            - On update, leaving it out keeps the stored value, except when
+              the same update turns `asksDeposit` from true to false while
+              the option is available: it is then stored true (ADR 0046
+              answer 4). The admin sends it every time.
+            - Changing it affects new orders only.
         depositPercent:
           type: integer
           minimum: 0
@@ -11238,6 +11324,26 @@ components:
               type: integer
               minimum: 1
               description: Send it back on update; a stale one answers `version_conflict`.
+            paysAtCheckoutAvailable:
+              type: boolean
+              readOnly: true
+              description: |
+                "Pagar ao fazer o pedido" can work now: the store's Asaas
+                account is approved (ADR 0046). False: the switch is disabled
+                with "Disponível com a conta do Asaas aprovada.", or, when
+                `paysAtCheckout` is true, "Pagar ao fazer o pedido está
+                pausado". Absent while online payments are off on the server
+                (`ASAAS_ENABLED`): the screen hides the switch.
+            paysAtCheckoutSuggested:
+              type: boolean
+              readOnly: true
+              description: |
+                The store asks for no sinal, never chose "Pagar ao fazer o
+                pedido" (stored null), and it is available: Prazos e sinal
+                and Pagamento show the suggestion "Sua loja não pede sinal.
+                Quer que o cliente pague ao fazer o pedido?". "Agora não"
+                saves `paysAtCheckout: false`, which ends it. Absent when
+                false.
     UpdateSettingsRequest:
       allOf:
         - $ref: "#/components/schemas/EditableSettings"
@@ -13635,7 +13741,9 @@ components:
           $ref: "#/components/schemas/Editability"
         cancelReason:
           type: string
-          description: Present when cancelled.
+          description: Present when cancelled. The system's cancel of an unpaid checkout order reads "Não foi pago em 24 horas." (ADR 0046).
+        checkout:
+          $ref: "#/components/schemas/OrderCheckout"
         createdAt:
           type: string
           format: date-time
@@ -13668,6 +13776,54 @@ components:
         version:
           type: integer
           minimum: 1
+    OrderCheckout:
+      type: object
+      additionalProperties: false
+      required: [state, kind, amount, expiresAt]
+      description: |
+        The term of a store page order placed under "Pagar ao fazer o
+        pedido" (ADR 0046). Absent on every other order. Read by every role
+        with the order.
+
+        - `awaiting`: "Aguardando pagamento" in place of the status badge,
+          and the banner "Aguardando pagamento do cliente. O pedido entra na
+          fila quando for pago, e é cancelado sozinho em {dia}, {hora}."
+          `moves` is empty. Only cancel, `releaseOrder` ("Liberar sem o
+          pagamento", owner) and a new tracking link are accepted; every
+          other change is `409 awaiting_checkout_payment`.
+        - `paid`: "Pago ao fazer o pedido". The order was released by that
+          payment.
+        - `released`: "Liberado sem o pagamento por {nome}".
+        - `expired`: "Cancelado pelo sistema: não foi pago em 24 horas."
+      properties:
+        state:
+          type: string
+          enum: [awaiting, paid, released, expired]
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+          description: '`deposit` when the order asked its sinal, `balance` when it asked the whole order.'
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: 'What was asked at checkout (`Order.CheckoutDue()`): the sinal, raised to the online minimum when below it and never above the total; or the total, frete included, for `balance`.'
+        expiresAt:
+          type: string
+          format: date-time
+          description: 24 hours after the order was placed.
+        latePayment:
+          type: string
+          enum: [refunding, refunded, to_refund]
+          description: |
+            With `expired`, a payment Asaas confirmed after the cancel (ADR
+            0046). The order records no payment for it; the system refunds
+            the attempt whole, the Taxa do Encomendo included. Absent when
+            there is none.
+
+            - `refunding`: "Pagamento feito depois do cancelamento:
+              devolvendo pelo Asaas".
+            - `refunded`: "Pagamento devolvido pelo sistema".
+            - `to_refund`: Asaas refused the automatic refund; "A devolver",
+              the owner refunds it with "Devolver pelo Asaas" and Hoje lists
+              it.
     OrderFromAd:
       type: object
       additionalProperties: false
@@ -13758,6 +13914,9 @@ components:
         origin:
           $ref: "#/components/schemas/OrderOrigin"
           description: '"Da loja" when `store`.'
+        awaitingPayment:
+          type: boolean
+          description: '"Aguardando pagamento" in place of the status badge: a store page order waiting for its payment at checkout (ADR 0046). Absent when false.'
     OrderPage:
       type: object
       required: [items]
@@ -13863,7 +14022,26 @@ components:
         - `measurement_stopped` (`by` the member): "{Nome} parou a medição
           dos anúncios" (`stopOrderMeasurement`). It carries nothing of
           the measuring itself.
+
+        ADR 0046 ("Pagar ao fazer o pedido"), each with `checkout: true`:
+
+        - `created` with `origin: store`: "Pedido feito pela página da loja,
+          com pagamento ao fazer o pedido".
+        - `cancelled` with no `by` and the reason "Não foi pago em 24
+          horas.": "O sistema cancelou o pedido: não foi pago em 24 horas."
+        - `released` by the owner: "{Nome} liberou o pedido sem o
+          pagamento".
+        - The payment itself is the usual online `payment` entry, followed
+          by the system's `status` move.
+        - `payment_refunded` with no `by` and no `paymentId`: a payment
+          Asaas confirmed after the system's cancel, refunded whole by the
+          system, with `amount`, `paymentMethod` and `online: true` ("O
+          sistema devolveu o pagamento de R$ {valor} (Pix, Asaas), feito
+          depois do cancelamento").
       properties:
+        checkout:
+          type: boolean
+          description: The entry concerns the payment at checkout (ADR 0046). Absent when false.
         carrier:
           $ref: "#/components/schemas/Carrier"
           description: With `tracking_code`, `carrier_posted` and a `status` entry the system made when the carrier posted the order.
@@ -14014,6 +14192,7 @@ components:
             awaitingDeposit:
               type: integer
               minimum: 0
+              description: Orders in the awaiting-deposit phase, less those awaiting their payment at checkout, which Hoje never counts or lists (ADR 0046).
             withAlert:
               type: integer
               minimum: 0
@@ -16021,6 +16200,59 @@ components:
         freightToAgree:
           type: boolean
           description: '"Frete a combinar com a loja", on a delivery.'
+        checkout:
+          $ref: "#/components/schemas/StoreCheckoutDue"
+          description: |
+            "Pagar agora" (ADR 0046): this cart, placed now, is paid online at
+            "Fazer pedido e pagar". Present only while the store's "Pagar ao
+            fazer o pedido" is on and its Asaas account approved. The page
+            sends `expected.checkout` accordingly.
+        minimum:
+          $ref: "#/components/schemas/Money"
+          description: |
+            "O pedido mínimo é R$ 5,00." (ADR 0046): the least the items of
+            any store page order may add up to, the frete left out. Staff
+            orders have none.
+        belowMinimum:
+          type: boolean
+          description: 'The items add up to less than `minimum`: the page shows "O pedido mínimo é R$ 5,00." and "Faltam R$ {valor}.", and keeps "Continuar" and "Fazer pedido" off. Placing it is `400 below_minimum`. Absent when false.'
+        missingToMinimum:
+          $ref: "#/components/schemas/Money"
+          description: 'With `belowMinimum`: what the items still lack to reach `minimum` ("Faltam R$ {valor}."), computed by the server.'
+    StoreCheckoutDue:
+      type: object
+      additionalProperties: false
+      required: [kind, amount]
+      description: |
+        What a store page order placed under "Pagar ao fazer o pedido" asks
+        at once (ADR 0046): `deposit` and the sinal when one is due (the frete
+        outside it; a sinal under the online minimum is raised to it, never
+        above the total, and the rest stays as balance), else `balance` and
+        the whole order, frete included.
+      properties:
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+        amount:
+          $ref: "#/components/schemas/Money"
+        raised:
+          type: boolean
+          description: 'The sinal was raised to the online minimum ("Sinal mínimo"). Absent when false.'
+    StoreCheckout:
+      type: object
+      additionalProperties: false
+      required: [kind, amount, expiresAt]
+      description: |
+        The payment an order placed under "Pagar ao fazer o pedido" waits
+        for (ADR 0046): "Pague até {dia}, {hora} para confirmar o pedido."
+      properties:
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+        amount:
+          $ref: "#/components/schemas/Money"
+        expiresAt:
+          type: string
+          format: date-time
+          description: 24 hours after the order was placed. The system cancels it unpaid within 15 minutes after.
     StoreAddressInput:
       type: object
       additionalProperties: false
@@ -16106,6 +16338,15 @@ components:
               $ref: "#/components/schemas/Cents"
             readyBy:
               $ref: "#/components/schemas/CivilDate"
+            checkout:
+              type: boolean
+              description: |
+                Whether the quote the client saw had `checkout` ("Fazer
+                pedido e pagar", ADR 0046). When the server would decide
+                otherwise now, nothing is saved and the answer is `409
+                store_quote_changed` with the new `quote`. Absent: not
+                checked (a page built before ADR 0046); the page always
+                sends it.
         website:
           type: string
           maxLength: 200
@@ -16213,7 +16454,10 @@ components:
           $ref: "#/components/schemas/Money"
         noDepositDue:
           type: boolean
-          description: '"Pedido confirmado!": nothing is awaited. `deposit` is then zero (ADR 0039 section 9).'
+          description: '"Pedido confirmado!": nothing is awaited. `deposit` is then zero (ADR 0039 section 9). With `checkout` present, the order awaits that payment instead: the page shows "Pedido P-0231: falta pagar", whatever this says.'
+        checkout:
+          $ref: "#/components/schemas/StoreCheckout"
+          description: The order waits for this online payment ("Pagar ao fazer o pedido", ADR 0046); `pix` is absent. Absent for an order that does not.
         readyBy:
           $ref: "#/components/schemas/CivilDate"
         trackingUrl:
@@ -16224,7 +16468,7 @@ components:
           type: boolean
         pix:
           $ref: "#/components/schemas/Pix"
-          description: "The store's manual PIX key, for a sinal due. Absent when no sinal is due, and once the store's Asaas account is approved while the sinal reaches the online minimum (R$ 5,00 until checked): the page then reads the payment block (`getStorePayment`). Below the minimum the key stays (ADR 0039 section 13)."
+          description: "The store's manual PIX key, for a sinal due. Absent with `checkout`, when no sinal is due, and once the store's Asaas account is approved while the sinal reaches the online minimum (R$ 5,00 until checked): the page then reads the payment block (`getStorePayment`). Below the minimum the key stays (ADR 0039 section 13)."
         whatsappUrl:
           type: string
           format: uri
@@ -16296,10 +16540,12 @@ components:
           type: boolean
         awaitingDeposit:
           type: boolean
-          description: '"Aguardando o sinal": the date is set when the store records it.'
+          description: '"Aguardando o sinal": the date is set when the store records it. False while `checkout.state` is `awaiting`.'
+        checkout:
+          $ref: "#/components/schemas/ClientCheckout"
         deliveryDate:
           $ref: "#/components/schemas/CivilDate"
-          description: The date promised to the client. Absent while awaiting the sinal.
+          description: The date promised to the client. Absent while awaiting the sinal or the checkout payment.
         handover:
           $ref: "#/components/schemas/Handover"
         pickupAddress:
@@ -16336,6 +16582,50 @@ components:
         linked:
           type: boolean
           description: Whether the order is in a client account (never whose).
+    ClientCheckout:
+      type: object
+      additionalProperties: false
+      required: [state, kind, amount, expiresAt]
+      description: |
+        An order placed under "Pagar ao fazer o pedido" (ADR 0046), while it
+        waits for that payment or after the system cancelled it unpaid.
+        Absent once it is paid or released by the store, and on every other
+        order. Amounts and dates only: never a staff name, the account or
+        the Taxa do Encomendo (rule 7).
+
+        - `awaiting`: "Aguardando pagamento" in place of the steps and the
+          date, "Pague até {dia}, {hora} para confirmar o pedido.", and the
+          payment block. Minhas encomendas says "Pague pelo link do pedido
+          que a loja enviou."
+        - `expired`: the order is cancelled: "O pagamento não foi feito em 24
+          horas, e o pedido foi cancelado."
+      properties:
+        state:
+          type: string
+          enum: [awaiting, expired]
+        kind:
+          $ref: "#/components/schemas/PaymentKind"
+          description: '`deposit` ("Sinal") or `balance` ("Total do pedido").'
+        amount:
+          $ref: "#/components/schemas/Money"
+        expiresAt:
+          type: string
+          format: date-time
+        latePayment:
+          type: string
+          enum: [refunding, refunded, store_refunds]
+          description: |
+            With `expired`, a payment of the client that Asaas confirmed after
+            the cancel, which the system refunds whole on its own. Absent
+            when there is none.
+
+            - `refunding`: "Recebemos o seu pagamento depois do
+              cancelamento. Ele está sendo devolvido."
+            - `refunded`: "Pagamento devolvido. O valor volta pela mesma
+              forma de pagamento."
+            - `store_refunds`: Asaas refused the refund, and the owner gives
+              it back: "Recebemos o seu pagamento depois do cancelamento. A
+              loja vai devolver o valor."
     StoreTracking:
       type: object
       additionalProperties: false
@@ -16361,7 +16651,7 @@ components:
         payViaLink:
           type: boolean
           description: |
-            Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum: the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039).
+            Minhas encomendas only. True when the store takes online payment and something is due that reaches the online minimum, an order awaiting its payment at checkout included (ADR 0046): the client pays on the order's link that the store sent, "Pague pelo link do pedido que a loja enviou.", and `pix` is absent. Minhas encomendas has no payment block of its own (ADR 0039).
     ClaimResult:
       type: object
       additionalProperties: false
@@ -16388,6 +16678,9 @@ components:
           type: boolean
         awaitingDeposit:
           type: boolean
+        awaitingPayment:
+          type: boolean
+          description: '"Aguardando pagamento" in place of `step` and the date: the order waits for its payment at checkout (ADR 0046). Absent when false.'
         deliveryDate:
           $ref: "#/components/schemas/CivilDate"
         balanceDue:
@@ -17769,6 +18062,9 @@ components:
               customerName:
                 type: string
                 description: The order's customer, for Hoje's line "{P-0231} {cliente} Pagamento online acima do que falta".
+              orderCancelled:
+                type: boolean
+                description: 'With `to_refund`, the order was cancelled before the payment arrived. For an unpaid checkout order the system cancelled (ADR 0046) the refund is automatic, so it is listed only when Asaas refused it: "Pago depois do cancelamento: a devolução automática falhou. Devolva pelo Asaas." Absent when false.'
               kind:
                 $ref: "#/components/schemas/PaymentAttentionKind"
               amount:
@@ -17837,7 +18133,7 @@ components:
         expiresAt:
           type: string
           format: date-time
-          description: '"Este código vale até {hora}."'
+          description: '"Este código vale até {hora}." For an order awaiting its checkout payment, never later than the order''s deadline (`ClientCheckout.expiresAt`, ADR 0046).'
         expired:
           type: boolean
           description: '"Este código venceu.": the page offers "Gerar outro código".'

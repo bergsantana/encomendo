@@ -74,22 +74,40 @@ func cursorError() error {
 
 func closed(rec order.Record) bool { return !rec.CancelledAt.IsZero() || !rec.HandedOverAt.IsZero() }
 
+// awaitsCheckout is order.Order.AwaitsCheckout on a record, as the SQL reads
+// it: an open order whose checkout term is awaiting (ADR 0046).
+func awaitsCheckout(rec order.Record) bool {
+	return rec.Checkout != nil && rec.Checkout.State == order.CheckoutAwaiting && !closed(rec)
+}
+
+// ExpiredCheckouts implements apporder.Repository.
+func (r *Orders) ExpiredCheckouts(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]shared.OrderID, error) {
+	if err := r.enter(ctx, tenant); err != nil {
+		return nil, err
+	}
+	defer r.mu.Unlock()
+	var due []order.Record
+	for _, rec := range r.scopeRows(tenant) {
+		if awaitsCheckout(rec) && !rec.Checkout.ExpiresAt.After(now) {
+			due = append(due, rec)
+		}
+	}
+	slices.SortStableFunc(due, func(a, b order.Record) int { return a.Checkout.ExpiresAt.Compare(b.Checkout.ExpiresAt) })
+	out := make([]shared.OrderID, 0, len(due))
+	for _, rec := range due {
+		if limit > 0 && len(out) == limit {
+			break
+		}
+		out = append(out, rec.ID)
+	}
+	return out, nil
+}
+
 // matches reports whether rec passes f, as the SQL of the Postgres
 // repository would. The caller holds the lock.
 func (r *Orders) matches(ctx context.Context, rec order.Record, f apporder.ListFilter) (bool, error) {
-	switch f.Scope {
-	case apporder.ScopeActive:
-		if closed(rec) {
-			return false, nil
-		}
-	case apporder.ScopeHandedOver:
-		if rec.HandedOverAt.IsZero() {
-			return false, nil
-		}
-	case apporder.ScopeCancelled:
-		if rec.CancelledAt.IsZero() {
-			return false, nil
-		}
+	if !scopeMatches(rec, f.Scope) {
+		return false, nil
 	}
 	if !f.Customer.IsZero() && rec.Customer != f.Customer {
 		return false, nil
@@ -180,7 +198,7 @@ func (r *Orders) Active(ctx context.Context, tenant shared.TenantID, limit int) 
 	defer r.mu.Unlock()
 	var out []apporder.ActiveOrder
 	for _, rec := range r.scopeRows(tenant) {
-		if closed(rec) {
+		if closed(rec) || awaitsCheckout(rec) {
 			continue
 		}
 		if len(out) >= limit {
@@ -269,4 +287,20 @@ func (r *Orders) HandedOver(ctx context.Context, tenant shared.TenantID, from, t
 	}
 	slices.SortStableFunc(out, func(a, b order.Record) int { return a.HandedOverAt.Compare(b.HandedOverAt) })
 	return out[:min(len(out), apporder.HandedOverCap)], nil
+}
+
+// scopeMatches reports whether rec is in scope, as the SQL of the Postgres
+// repository reads it.
+func scopeMatches(rec order.Record, scope apporder.ListScope) bool {
+	switch scope {
+	case apporder.ScopeActive:
+		return !closed(rec) && !awaitsCheckout(rec)
+	case apporder.ScopeAwaitingPayment:
+		return awaitsCheckout(rec)
+	case apporder.ScopeHandedOver:
+		return !rec.HandedOverAt.IsZero()
+	case apporder.ScopeCancelled:
+		return !rec.CancelledAt.IsZero()
+	}
+	return true
 }

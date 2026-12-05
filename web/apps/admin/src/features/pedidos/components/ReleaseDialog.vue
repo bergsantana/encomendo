@@ -1,13 +1,18 @@
 <script setup lang="ts">
 /**
  * ReleaseDialog confirms "Liberar sem sinal" (owner): the order goes ahead
- * before the deposit is paid, so purchases and production may start.
+ * before the deposit is paid, so purchases and production may start. For an
+ * order awaiting its payment at checkout (`checkout`) it is "Liberar sem o
+ * pagamento": the order enters the flow now and the client pays later, directly
+ * to the store (ADR 0046).
  */
 import { BaseButton, BaseDialog } from '@encomendo/ui'
 
 defineProps<{
   error: string | null
   busy: boolean
+  /** checkout words the dialog for an order awaiting its payment at checkout. */
+  checkout?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -18,7 +23,7 @@ const emit = defineEmits<{
 
 <template>
   <BaseDialog
-    title="Liberar o pedido sem o sinal?"
+    :title="checkout ? 'Liberar sem o pagamento?' : 'Liberar o pedido sem o sinal?'"
     @close="emit('close')"
   >
     <div class="form">
@@ -28,14 +33,19 @@ const emit = defineEmits<{
       >
         {{ error }}
       </p>
-      <p>Liberar o pedido sem o sinal? As compras e a produção podem começar antes do pagamento.</p>
+      <p v-if="checkout">
+        Liberar sem o pagamento? O pedido entra na fila agora, e o cliente paga depois, direto com a loja.
+      </p>
+      <p v-else>
+        Liberar o pedido sem o sinal? As compras e a produção podem começar antes do pagamento.
+      </p>
       <div class="buttons enc-sheet-actions">
         <BaseButton
           variant="primary"
           :disabled="busy"
           @click="emit('confirm')"
         >
-          Liberar pedido
+          {{ checkout ? 'Liberar' : 'Liberar pedido' }}
         </BaseButton>
         <BaseButton @click="emit('close')">
           Voltar

@@ -291,6 +291,7 @@ var clientViewColumns = []string{
 	"deposit_confirmed_cents", "linked", "created_at", "store_name", "store_slug", "store_logo_key",
 	"store_pickup_address", "store_pix_kind", "store_pix_value", "store_pix_receiver", "store_whatsapp_phone", "store_pays_online",
 	"shipping_carrier_name", "shipping_service_name", "shipping_days", "ships_by_carrier",
+	"checkout_state", "checkout_expires_at", "checkout_late_payment", // the checkout term (0040, ADR 0046)
 	"order_id", "line_id", "line_position", "kit_name", "position", "name", "quantity", "options", "client_state",
 	"kind", "amount_cents",
 }

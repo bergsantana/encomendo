@@ -23,6 +23,7 @@ var chargeCases = []reposCase{
 	{"Expiring lists the open charges past their expiry, oldest expiry first", chargeExpiring},
 	{"Holding lists the charges whose money the provider accepted since a time, newest first", chargeHolding},
 	{"notes are appended, listed by order oldest first and kept per store", chargeNotes},
+	{"a refund the system asks names its attempt (ADR 0046)", chargeSystemRefundNote},
 	{"another store, the store page and a missing transaction are refused", chargeScopes},
 	{"the system scope reads and saves the charges of its store", chargeSystem},
 }
@@ -426,5 +427,26 @@ func chargeSystem(t *testing.T, h ReposHarness) {
 			return err
 		}
 		return h.Charges.Save(ctx, got)
+	})
+}
+
+func chargeSystemRefundNote(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	ord := h.NewOrder(t, s.Tenant)
+	c := h.newCharge(t, s, ord, 40000, when)
+	h.addPix(t, c, "pay_late", when)
+	h.must(t, s.Staff(), func(ctx context.Context) error { return h.Charges.Create(ctx, c) })
+	attempt := c.Attempts()[0].ID()
+	n := appcharge.Note{ID: h.NewID(), Charge: c.ID(), Kind: appcharge.NoteRefundRequested, Amount: brl(t, 40000), At: when, Attempt: attempt}
+	h.must(t, s.System(), func(ctx context.Context) error { return h.Charges.Note(ctx, n) })
+	h.must(t, s.System(), func(ctx context.Context) error {
+		got, err := h.Charges.Notes(ctx, s.Tenant, ord)
+		if err != nil {
+			return err
+		}
+		if len(got) != 1 || got[0].Attempt != attempt || !got[0].By.IsZero() || got[0].Amount.Cents() != 40000 {
+			t.Errorf("Notes = %+v, want the system's refund naming the attempt", got)
+		}
+		return nil
 	})
 }

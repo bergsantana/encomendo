@@ -75,6 +75,11 @@ var clientRefusedShipping = []string{
 // typed, so the payment step can offer it, never which (ADR 0042).
 var allowedDocumentNames = map[string]bool{"StoreTracking.orderDocument": true}
 
+// allowedMissingName holds "missing" on purpose: StoreQuote.missingToMinimum
+// is what the client's own cart lacks to reach the store page's minimum
+// order, an amount (ADR 0046), never an item that did not arrive.
+const allowedMissingName = "StoreQuote.missingToMinimum"
+
 // No client type reaches a field named with a refused word of shipping.
 func TestStoreDTOs_NoShippingInternals(t *testing.T) {
 	t.Parallel()
@@ -84,6 +89,9 @@ func TestStoreDTOs_NoShippingInternals(t *testing.T) {
 		walkType(reflect.TypeOf(root), seen, func(owner reflect.Type, f reflect.StructField) {
 			name := strings.Split(f.Tag.Get("json"), ",")[0]
 			if allowedDocumentNames[owner.Name()+"."+name] && f.Type.Kind() == reflect.Bool {
+				return
+			}
+			if owner.Name()+"."+name == allowedMissingName && f.Type.Kind() == reflect.Pointer {
 				return
 			}
 			for _, word := range clientRefusedShipping {

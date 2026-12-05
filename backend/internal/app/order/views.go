@@ -170,6 +170,31 @@ type View struct {
 	// (ADR 0043, phase 4), nil when it has none.
 	FromAd      *FromAdView
 	Measurement *MeasurementView
+	// Checkout is the order's term under "Pagar ao fazer o pedido" (ADR
+	// 0046), nil for none and for an order the team cancelled while it
+	// awaited its payment. Every role reads it with the order.
+	Checkout *CheckoutView
+}
+
+// CheckoutView is an order's checkout term for staff: its state, what it
+// asks (the sinal raised to the online minimum, or the whole order), its
+// deadline and what became of a payment made after the system's cancel.
+type CheckoutView struct {
+	State     order.CheckoutState
+	Kind      order.PaymentKind
+	Amount    shared.Money
+	ExpiresAt time.Time
+	Late      order.LatePayment
+}
+
+// checkoutView is o's term for staff: "Aguardando pagamento" only while it
+// awaits, so an order the team cancelled meanwhile shows "Cancelado".
+func checkoutView(o *order.Order) *CheckoutView {
+	c, ok := o.Checkout()
+	if !ok || (c.State == order.CheckoutAwaiting && o.Closed()) {
+		return nil
+	}
+	return &CheckoutView{State: c.State, Kind: o.CheckoutKind(), Amount: o.CheckoutDue(), ExpiresAt: c.ExpiresAt, Late: c.Late}
 }
 
 // ContactView is a store page order's typed contact, for staff.
@@ -229,6 +254,7 @@ func toView(o *order.Order, p viewParts, r readCtx) View {
 	}
 	v.DocumentDiffers = v.DocumentWhole && o.DocumentDiffers()
 	v.Shipping = shippingChoiceView(o)
+	v.Checkout = checkoutView(o)
 	if at, ok := o.CarrierPostedAt(); ok {
 		v.CarrierPostedAt = &at
 	}

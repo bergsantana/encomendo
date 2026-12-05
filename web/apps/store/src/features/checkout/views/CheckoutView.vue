@@ -7,8 +7,12 @@
  * never shows it back once the order is placed (ADR 0042). No login is needed.
  * The page sends the total and the date the client saw; when the server says
  * they moved, the summary shows the new ones and the client sends again.
+ *
+ * Every cart has a minimum, and "Fazer pedido" waits for it (ADR 0046). When
+ * the store takes the payment at checkout ("Pagar ao fazer o pedido") the page
+ * says so above the button, which reads "Fazer pedido e pagar".
  */
-import { OrderSummary, ShippingCalculator } from '@encomendo/storefront'
+import { checkoutThing, formatMoney, minimumWords, OrderSummary, ShippingCalculator } from '@encomendo/storefront'
 import { BaseButton, BaseInput, BaseSelect, DocumentField } from '@encomendo/ui'
 import { computed, nextTick, onMounted, useId, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -35,7 +39,10 @@ const draft = computed(() => checkout.draft)
 const errors = computed(() => checkout.errors)
 const pickupAddress = computed(() => page.page?.info?.pickupAddress)
 const ufOptions = [{ value: '', label: 'Escolha' }, ...ufs.map((uf) => ({ value: uf, label: uf }))]
-const blocked = computed(() => cart.submitting || cart.quoting || cart.quote === null || cart.unavailable.length > 0 || shipping.view.value.loading)
+/** checkoutDue is what "Fazer pedido e pagar" asks at once, when the store takes the payment at checkout (ADR 0046). */
+const checkoutDue = computed(() => cart.quote?.checkout)
+const belowMinimum = computed(() => minimumWords(cart.quote) !== null)
+const blocked = computed(() => cart.submitting || cart.quoting || cart.quote === null || cart.unavailable.length > 0 || shipping.view.value.loading || belowMinimum.value)
 
 const shippingShown = computed(() => {
   const view = shipping.view.value
@@ -303,12 +310,18 @@ async function send(): Promise<void> {
         >
       </div>
 
+      <p
+        v-if="checkoutDue"
+        class="checkout__pay-now"
+      >
+        Para confirmar, pague {{ checkoutThing(checkoutDue.kind) }} de {{ formatMoney(checkoutDue.amount) }} agora, por Pix ou cartão. Você tem 24 horas; sem o pagamento, o pedido é cancelado.
+      </p>
       <BaseButton
         type="submit"
         variant="primary"
         :disabled="blocked"
       >
-        {{ cart.submitting ? 'Enviando seu pedido…' : 'Fazer pedido' }}
+        {{ cart.submitting ? 'Enviando seu pedido…' : checkoutDue ? 'Fazer pedido e pagar' : 'Fazer pedido' }}
       </BaseButton>
     </form>
   </div>
@@ -381,6 +394,10 @@ async function send(): Promise<void> {
 .checkout__error {
   margin: 0;
   color: var(--enc-status-alert-text);
+  font-weight: 600;
+}
+.checkout__pay-now {
+  margin: 0;
   font-weight: 600;
 }
 .checkout__trap {

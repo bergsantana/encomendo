@@ -12,7 +12,9 @@ import (
 // with no start day, of the store's open orders whose purchases may start
 // (released, or past their draft when beforeDeposit is on), first released
 // first made. An order that was not released counts from its creation day
-// in the store's time zone. The progress is staff and worker data, so a
+// in the store's time zone. A store page order waits for its release
+// whatever beforeDeposit says (order.Order.Purchasable; ADR 0033), so one
+// awaiting its payment at checkout is never queued (ADR 0046). The progress is staff and worker data, so a
 // scope with neither sees every planned item as not started.
 func (*Orders) InHouseQueue(ctx context.Context, tenant shared.TenantID, beforeDeposit bool) ([]apporder.QueuedItem, error) {
 	db, err := conn(ctx)
@@ -35,7 +37,7 @@ func (*Orders) InHouseQueue(ctx context.Context, tenant shared.TenantID, beforeD
 		WHERE o.tenant_id = @tenant
 		  AND o.cancelled_at IS NULL AND o.handed_over_at IS NULL
 		  AND i.sourcing_mode = 'in_house' AND i.status = 'planned' AND p.started_on IS NULL
-		  AND (o.release_date IS NOT NULL OR (@before_deposit AND EXISTS (
+		  AND (o.release_date IS NOT NULL OR (@before_deposit AND o.origin <> 'store' AND EXISTS (
 		        SELECT 1 FROM workflow_statuses ws
 		        WHERE ws.workflow_id = o.workflow_id AND ws.workflow_version = o.workflow_version
 		          AND ws.key = o.status_key AND ws.phase <> 'draft')))

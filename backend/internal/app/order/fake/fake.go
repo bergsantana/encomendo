@@ -767,3 +767,45 @@ func (s *Store) Edit(change func(*apporder.StoreFacts)) {
 	defer s.mu.Unlock()
 	change(&s.facts)
 }
+
+// Online is an apporder.OnlineAccount whose answer the test sets per
+// store: whether its Asaas account is approved (ADR 0046). It answers for
+// the scope's store, as store_takes_online does.
+type Online struct {
+	mu       sync.Mutex
+	approved map[shared.TenantID]bool
+	fail     error
+}
+
+var _ apporder.OnlineAccount = (*Online)(nil)
+
+// NewOnline returns an account where no store is approved.
+func NewOnline() *Online { return &Online{approved: map[shared.TenantID]bool{}} }
+
+// Set says whether tenant's account is approved.
+func (o *Online) Set(tenant shared.TenantID, approved bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.approved[tenant] = approved
+}
+
+// Fail makes every later call return err.
+func (o *Online) Fail(err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.fail = err
+}
+
+// TakesOnline implements apporder.OnlineAccount, in the caller's
+// transaction.
+func (o *Online) TakesOnline(ctx context.Context) (bool, error) {
+	if !sharedfake.InTx(ctx) {
+		return false, appshared.ErrNoTransaction
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.fail != nil {
+		return false, o.fail
+	}
+	return o.approved[appshared.ScopeFrom(ctx).TenantID], nil
+}

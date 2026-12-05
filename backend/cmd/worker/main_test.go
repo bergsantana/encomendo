@@ -240,10 +240,15 @@ func TestRound_APanickingPurgeStopsNoOtherPurge(t *testing.T) {
 	}
 }
 
-type notifier struct{ got []shared.OrderID }
+type notifier struct{ got, paid []shared.OrderID }
 
 func (n *notifier) StoreOrderPlaced(_ context.Context, id shared.OrderID) error {
 	n.got = append(n.got, id)
+	return nil
+}
+
+func (n *notifier) StoreOrderPaid(_ context.Context, id shared.OrderID) error {
+	n.paid = append(n.paid, id)
 	return nil
 }
 

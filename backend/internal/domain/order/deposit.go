@@ -50,7 +50,8 @@ func (o *Order) ReleasedBySystem() bool {
 // until the worker releases it (ReleaseWithoutDeposit). Nothing is awaited
 // from the client, so Hoje's "Aguardando o sinal" never lists it.
 func (o *Order) AwaitsSystemRelease() bool {
-	return !o.Closed() && o.Phase() == workflow.PhaseAwaitingDeposit && o.releaseDate.IsZero() && o.NoDepositDue()
+	// An order paid at checkout waits for its payment instead (ADR 0046).
+	return o.checkout == nil && !o.Closed() && o.Phase() == workflow.PhaseAwaitingDeposit && o.releaseDate.IsZero() && o.NoDepositDue()
 }
 
 // ReleaseWithoutDeposit releases, as the system, an order that waits in
@@ -77,6 +78,8 @@ func (o *Order) ReleaseWithoutDeposit(today shared.CivilDate, now time.Time) err
 		return refuse(ErrAlreadyReleased, "release", msgAlreadyReleased)
 	case o.Closed():
 		return ErrOrderClosed
+	case o.AwaitsCheckout():
+		return ErrAwaitingCheckout
 	case o.Phase() != workflow.PhaseAwaitingDeposit:
 		return ErrInvalidTransition
 	case !o.NoDepositDue():
@@ -101,7 +104,7 @@ func (o *Order) ReleaseWithoutDeposit(today shared.CivilDate, now time.Time) err
 // no user, and the staff write filled any pending sourcing first (ADR
 // 0033). It reports whether it released the order.
 func (o *Order) releaseIfNothingDue(today shared.CivilDate, now time.Time) bool {
-	if o.Phase() != workflow.PhaseAwaitingDeposit || !o.releaseDate.IsZero() || !o.NoDepositDue() {
+	if o.Phase() != workflow.PhaseAwaitingDeposit || !o.releaseDate.IsZero() || !o.NoDepositDue() || o.AwaitsCheckout() {
 		return false
 	}
 	o.releaseNothingDue(today, now)

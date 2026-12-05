@@ -4,15 +4,21 @@
  * "Compras", "Estoque e Produção", "WhatsApp da loja" and "Fuso horário",
  * saved together with "Salvar". It holds the draft and hands it to the store;
  * the store sends every field with the version it read.
+ *
+ * "Pagar ao fazer o pedido" (ADR 0046) sits under "Pedir sinal": the server
+ * says whether it can work (`paysAtCheckoutAvailable`, absent while Asaas is
+ * off on the server) and whether to suggest it. Turning "Pedir sinal" off
+ * turns it on in the form, and the owner may turn it off before saving.
  */
 import type { ProductionStageList, TenantSettings } from '@encomendo/api'
 import { BaseButton, BaseDialog, BaseInput } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
-import { reactive, ref, useId } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
 
 import { useWordsStore } from '../../../words'
 import { type DefaultsDraft, draftFromSettings, timeZoneChoices } from '../defaultsForm'
 import { type StageDraft, type StageIssues, stagesFromList } from '../stagesForm'
+import PaysAtCheckoutSuggestion from './PaysAtCheckoutSuggestion.vue'
 import StagesEditor from './StagesEditor.vue'
 
 const { words } = storeToRefs(useWordsStore())
@@ -33,11 +39,16 @@ const props = defineProps<{
   fieldErrors: Readonly<Record<string, string>>
   /** conflict offers "Recarregar" beside the message. */
   conflict: boolean
+  /** choosingPays and paysError are the state of the suggestion's own save. */
+  choosingPays?: boolean
+  paysError?: string | null
 }>()
 
 const emit = defineEmits<{
   save: [draft: DefaultsDraft, stages: StageDraft[]]
   reload: []
+  /** choosePays is the suggestion's "Ligar" (true) or "Agora não" (false), saved at once. */
+  choosePays: [on: boolean]
 }>()
 
 const draft = reactive<DefaultsDraft>(draftFromSettings(props.settings))
@@ -47,6 +58,33 @@ const purchaseHintId = useId()
 const sourcingHintId = useId()
 const zoneHintId = useId()
 const depositHintId = useId()
+const paysHintId = useId()
+const paysNoteId = useId()
+/** paysAvailable is the server's word: true can work now, false needs the account approved, undefined hides the switch. */
+const paysAvailable = computed(() => props.settings.paysAtCheckoutAvailable)
+/** paysPaused is an option stored on whose account is no longer approved: it keeps nothing running until the account is back. */
+const paysPaused = computed(() => paysAvailable.value === false && props.settings.paysAtCheckout === true && draft.paysAtCheckout)
+/** paysLocked keeps the owner from turning it on without an approved account; turning an old "on" off stays possible. */
+const paysLocked = computed(() => paysAvailable.value === false && !draft.paysAtCheckout)
+const paysHint = computed(() =>
+  draft.asksDeposit
+    ? 'O cliente paga o sinal pelo Asaas ao fazer o pedido na página da loja. Sem o pagamento em 24 horas, o pedido é cancelado sozinho.'
+    : 'O cliente paga o pedido todo pelo Asaas, com o frete, ao fazer o pedido na página da loja. Sem o pagamento em 24 horas, o pedido é cancelado sozinho.',
+)
+
+// The suggestion saves on its own: the switch follows what the server stored.
+watch(
+  () => props.settings.paysAtCheckout,
+  (stored) => {
+    draft.paysAtCheckout = stored === true
+  },
+)
+
+/** goToPayment scrolls to Pagamento, the section where the account is opened. */
+function goToPayment(): void {
+  document.getElementById('pagamento')?.scrollIntoView?.()
+}
+
 /** askingToTurnOff shows "Desligar o sinal?" before "Pedir sinal" goes off. */
 const askingToTurnOff = ref(false)
 
@@ -64,6 +102,8 @@ function toggleAsksDeposit(event: Event): void {
 
 function turnOffAsksDeposit(): void {
   draft.asksDeposit = false
+  // Without a sinal the client pays the whole order at checkout, where it can (ADR 0046); the owner may turn it off before saving.
+  if (paysAvailable.value === true) draft.paysAtCheckout = true
   askingToTurnOff.value = false
 }
 </script>
@@ -113,6 +153,52 @@ function turnOffAsksDeposit(): void {
         hint="Quanto o cliente paga para confirmar o pedido."
         inputmode="numeric"
         :error="fieldErrors.depositPercent ?? null"
+      />
+      <template v-if="paysAvailable !== undefined">
+        <label class="enc-check">
+          <input
+            v-model="draft.paysAtCheckout"
+            type="checkbox"
+            role="switch"
+            :disabled="paysLocked"
+            :aria-describedby="`${paysHintId} ${paysNoteId}`"
+          >
+          Pagar ao fazer o pedido
+        </label>
+        <p
+          :id="paysHintId"
+          class="hint"
+        >
+          {{ paysHint }}
+        </p>
+        <p
+          :id="paysNoteId"
+          class="hint"
+        >
+          Vale para pedidos da página da loja. Até ser pago, o pedido não aparece em Hoje, Compras nem Produção.
+        </p>
+        <p
+          v-if="paysPaused"
+          class="hint hint--strong"
+        >
+          Pagar ao fazer o pedido está pausado: a conta do Asaas não está aprovada. Pedidos novos seguem sem o pagamento antecipado.
+        </p>
+        <p
+          v-else-if="paysLocked"
+          class="hint hint--strong"
+        >
+          Disponível com a conta do Asaas aprovada.
+          <a
+            href="#pagamento"
+            @click.prevent="goToPayment"
+          >Ir para Pagamento</a>
+        </p>
+      </template>
+      <PaysAtCheckoutSuggestion
+        v-if="settings.paysAtCheckoutSuggested === true"
+        :busy="choosingPays === true"
+        :error="paysError ?? null"
+        @choose="emit('choosePays', $event)"
       />
       <BaseInput
         v-model="draft.assemblyDays"
@@ -241,7 +327,16 @@ function turnOffAsksDeposit(): void {
       title="Desligar o sinal?"
       @close="askingToTurnOff = false"
     >
-      <p class="hint">
+      <p
+        v-if="paysAvailable === true"
+        class="hint"
+      >
+        Pedidos novos da página da loja só entram na fila depois que o cliente paga o pedido todo. Pedidos já feitos continuam pedindo o sinal.
+      </p>
+      <p
+        v-else
+        class="hint"
+      >
         Pedidos novos são confirmados ao serem feitos, e as compras e a produção começam na hora. Pedidos já feitos continuam pedindo o sinal.
       </p>
       <div class="buttons enc-sheet-actions">
@@ -283,6 +378,10 @@ legend {
 .hint {
   margin: 0;
   color: var(--enc-ink-secondary);
+}
+.hint--strong {
+  color: var(--enc-ink);
+  font-weight: 600;
 }
 .alert {
   display: flex;

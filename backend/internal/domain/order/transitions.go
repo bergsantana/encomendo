@@ -19,7 +19,8 @@ import (
 // handover or cancel, ErrInvalidTransition past awaiting_deposit,
 // ErrAlreadyReleased when the deposit is paid or the owner already released
 // it or the system released it with no sinal due, and shared.ErrInvalid
-// without a user or today. A deposit that was
+// without a user or today. On an order awaiting its checkout payment it is
+// "Liberar sem o pagamento" (ADR 0046): the term becomes released. A deposit that was
 // voided can be replaced by a release: the release date becomes today. An
 // order waiting for its deposit then moves on, as the system (see
 // moveOnFromDeposit).
@@ -39,9 +40,15 @@ func (o *Order) Release(by shared.Principal, today shared.CivilDate, now time.Ti
 	if o.HasPendingSourcing() {
 		return ErrSourcingPending
 	}
+	// "Liberar sem o pagamento" (ADR 0046 choice J): the client pays later,
+	// directly to the store.
+	checkout := o.AwaitsCheckout()
+	if checkout {
+		o.checkout.State = CheckoutReleased
+	}
 	o.releasedBy = by.UserID()
 	o.release(today)
-	o.addHistory(HistoryEntry{Kind: HistoryReleased, By: by.UserID(), At: now})
+	o.addHistory(HistoryEntry{Kind: HistoryReleased, By: by.UserID(), At: now, Checkout: checkout})
 	o.moveOnFromDeposit(now)
 	return nil
 }
@@ -151,6 +158,9 @@ func (o *Order) advance(to workflow.StatusKey, m Move, w moveBy, note carrierNot
 	if to == workflow.Cancelled.Key {
 		return AdvanceResult{}, ErrInvalidTransition
 	}
+	if o.AwaitsCheckout() {
+		return AdvanceResult{}, ErrAwaitingCheckout
+	}
 	from := o.status
 	target, entered, err := o.checkMove(to, m)
 	if err != nil {
@@ -237,7 +247,13 @@ func (o *Order) releaseOnLeaving(today shared.CivilDate, now time.Time) bool {
 }
 
 func (o *Order) checkGuards(from workflow.Phase, entered []workflow.Phase, m Move) error {
-	if leavesAwaitingDeposit(from, entered) && !o.DepositPaid() && o.releasedBy.IsZero() {
+	leaves := leavesAwaitingDeposit(from, entered)
+	if leaves && !o.DepositPaid() && o.releasedBy.IsZero() {
+		return &GuardError{Guard: GuardDepositUnpaid}
+	}
+	if leaves && o.AwaitsCheckout() {
+		// The checkout amount, paid online, or the owner's release: a deposit
+		// due of zero no longer passes alone (ADR 0046 section 3).
 		return &GuardError{Guard: GuardDepositUnpaid}
 	}
 	if o.entersAssembly(entered) && !o.allArrived() {
@@ -344,6 +360,9 @@ func (o *Order) movable(id shared.OrderItemID, today shared.CivilDate) (*Item, e
 	if o.Closed() {
 		return nil, ErrOrderClosed
 	}
+	if o.AwaitsCheckout() {
+		return nil, ErrAwaitingCheckout
+	}
 	it := o.item(id)
 	if it == nil {
 		return nil, ErrItemNotFound
@@ -394,6 +413,9 @@ func (o *Order) UseBackupSupplier(id shared.OrderItemID, today shared.CivilDate,
 	}
 	if o.Closed() {
 		return ErrOrderClosed
+	}
+	if o.AwaitsCheckout() {
+		return ErrAwaitingCheckout
 	}
 	it := o.item(id)
 	if it == nil {

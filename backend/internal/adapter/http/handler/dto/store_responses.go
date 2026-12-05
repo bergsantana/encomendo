@@ -2,6 +2,7 @@ package dto
 
 import (
 	"strings"
+	"time"
 
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
@@ -466,6 +467,35 @@ type StoreQuote struct {
 	NoDepositDue   bool             `json:"noDepositDue"`
 	ReadyBy        shared.CivilDate `json:"readyBy"`
 	FreightToAgree bool             `json:"freightToAgree"`
+	// Checkout, Minimum and BelowMinimum are ADR 0046's: what "Pagar ao
+	// fazer o pedido" asks at once, and the store page's minimum order.
+	Checkout     *StoreCheckoutDue `json:"checkout,omitempty"`
+	Minimum      *shared.Money     `json:"minimum,omitempty"`
+	BelowMinimum bool              `json:"belowMinimum,omitempty"`
+	// MissingToMinimum is with BelowMinimum only: minimum less the items.
+	MissingToMinimum *shared.Money `json:"missingToMinimum,omitempty"`
+}
+
+// StoreCheckoutDue is the StoreCheckoutDue schema.
+type StoreCheckoutDue struct {
+	Kind   order.PaymentKind `json:"kind"`
+	Amount shared.Money      `json:"amount"`
+	Raised bool              `json:"raised,omitempty"`
+}
+
+// StoreCheckout is the StoreCheckout schema: the payment a placed order
+// waits for, until when.
+type StoreCheckout struct {
+	Kind      order.PaymentKind `json:"kind"`
+	Amount    shared.Money      `json:"amount"`
+	ExpiresAt time.Time         `json:"expiresAt"`
+}
+
+func newStoreCheckout(c *apporder.StoreCheckoutView) *StoreCheckout {
+	if c == nil {
+		return nil
+	}
+	return &StoreCheckout{Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC()}
 }
 
 func newStoreQuoteLines(in []apporder.StoreQuoteLine) []StoreQuoteLine {
@@ -492,6 +522,13 @@ func NewStoreQuote(q apporder.StoreQuoteView) StoreQuote {
 		Lines: newStoreQuoteLines(q.Lines), Total: q.Total, Deposit: q.Deposit, DepositPercent: q.DepositPercent,
 		NoDepositDue: q.NoDepositDue, ReadyBy: q.ReadyBy, FreightToAgree: q.FreightToAgree,
 		Shipping: newStoreShippingChoice(q.Shipping), ShippingGone: q.ShippingGone,
+		Minimum: moneyOrNil(q.Minimum), BelowMinimum: q.BelowMinimum,
+	}
+	if q.PayNow != nil {
+		out.Checkout = &StoreCheckoutDue{Kind: q.PayNow.Kind, Amount: q.PayNow.Amount, Raised: q.PayNow.Raised}
+	}
+	if q.BelowMinimum {
+		out.MissingToMinimum = moneyOrNil(q.ShortOfMinimum)
 	}
 	if q.Shipping != nil {
 		out.Freight = moneyOrNil(q.Freight)
@@ -531,6 +568,8 @@ type StorePlacedOrder struct {
 	Pix               *Pix             `json:"pix,omitempty"`
 	WhatsAppURL       string           `json:"whatsappUrl,omitempty"`
 	ConfirmationEmail bool             `json:"confirmationEmail"`
+	// Checkout is the payment the order waits for (ADR 0046).
+	Checkout *StoreCheckout `json:"checkout,omitempty"`
 }
 
 // NewStorePlacedOrder maps a placed order. The email address typed, the
@@ -539,7 +578,7 @@ func NewStorePlacedOrder(v storefront.PlacedView) StorePlacedOrder {
 	out := StorePlacedOrder{
 		Number: v.Number, Total: v.Total, Deposit: v.Deposit, NoDepositDue: v.NoDepositDue, ReadyBy: v.ReadyBy, TrackingURL: v.TrackingURL,
 		Replayed: v.Replayed, Pix: newPix(v.Pix), WhatsAppURL: v.WhatsAppURL, ConfirmationEmail: v.ConfirmationEmail,
-		Shipping: newStoreShippingChoice(v.Shipping),
+		Shipping: newStoreShippingChoice(v.Shipping), Checkout: newStoreCheckout(v.PaymentTerm),
 	}
 	if v.Shipping != nil || (!v.Freight.IsZero() && v.Freight.Currency() != "") {
 		out.Freight = moneyOrNil(v.Freight)
@@ -621,6 +660,30 @@ type ClientOrder struct {
 	Freight   *shared.Money        `json:"freight,omitempty"`
 	Shipping  *StoreShippingChoice `json:"shipping,omitempty"`
 	Shipments []ClientShipment     `json:"shipments,omitempty"`
+	// Checkout is the order's term under "Pagar ao fazer o pedido" while it
+	// awaits or once it expired (ADR 0046): amounts and dates only.
+	Checkout *ClientCheckout `json:"checkout,omitempty"`
+}
+
+// ClientCheckout is the ClientCheckout schema. The owner's "A devolver" of
+// a late payment reads store_refunds to the client: the store gives it back.
+type ClientCheckout struct {
+	State       order.CheckoutState `json:"state"`
+	Kind        order.PaymentKind   `json:"kind"`
+	Amount      shared.Money        `json:"amount"`
+	ExpiresAt   time.Time           `json:"expiresAt"`
+	LatePayment string              `json:"latePayment,omitempty"`
+}
+
+func newClientCheckout(c *apporder.ClientCheckoutView) *ClientCheckout {
+	if c == nil {
+		return nil
+	}
+	late := string(c.Late)
+	if c.Late == order.LateToRefund {
+		late = "store_refunds"
+	}
+	return &ClientCheckout{State: c.State, Kind: c.Kind, Amount: c.Amount, ExpiresAt: c.ExpiresAt.UTC(), LatePayment: late}
 }
 
 // NewClientOrder maps the client's view of an order.
@@ -629,7 +692,7 @@ func (u StoreOrigins) NewClientOrder(v apporder.ClientOrderView) ClientOrder {
 		Store: u.store(v.Store), Number: v.Number, Steps: make([]ClientStep, 0, len(v.Steps)), Cancelled: v.Cancelled,
 		AwaitingDeposit: v.AwaitingDeposit, DeliveryDate: v.DeliveryDate, Handover: v.Handover, PickupAddress: v.PickupAddress,
 		Items: make([]ClientItem, 0, len(v.Items)), Total: v.Total, Paid: v.Paid, BalanceDue: v.BalanceDue,
-		DepositDue: v.DepositDue, Linked: v.Linked,
+		DepositDue: v.DepositDue, Linked: v.Linked, Checkout: newClientCheckout(v.PaymentTerm),
 	}
 	if !v.ID.IsZero() {
 		out.ID = &v.ID
@@ -690,6 +753,7 @@ type ClientOrderSummary struct {
 	Step            string            `json:"step"`
 	Cancelled       bool              `json:"cancelled"`
 	AwaitingDeposit bool              `json:"awaitingDeposit"`
+	AwaitingPayment bool              `json:"awaitingPayment,omitempty"`
 	DeliveryDate    *shared.CivilDate `json:"deliveryDate,omitempty"`
 	BalanceDue      shared.Money      `json:"balanceDue"`
 }
@@ -699,7 +763,7 @@ func (u StoreOrigins) NewClientOrderPage(p shared.Page[apporder.ClientOrderSumma
 	return NewPage(p, func(s apporder.ClientOrderSummary) ClientOrderSummary {
 		return ClientOrderSummary{
 			ID: s.ID, Store: u.store(s.Store), Number: s.Number, Step: s.Step, Cancelled: s.Cancelled,
-			AwaitingDeposit: s.AwaitingDeposit, DeliveryDate: s.DeliveryDate, BalanceDue: s.BalanceDue,
+			AwaitingDeposit: s.AwaitingDeposit, AwaitingPayment: s.AwaitingPayment, DeliveryDate: s.DeliveryDate, BalanceDue: s.BalanceDue,
 		}
 	})
 }

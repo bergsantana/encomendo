@@ -20,3 +20,12 @@ export function logoSrc(store: ClientStore, currentSlug: string): string | undef
   if (store.slug === currentSlug) return url
   return wellFormedSlug(store.slug) ? `${originOf(store.slug, baseDomain)}${url}` : undefined
 }
+
+/** StoreHref is where "Voltar à loja" leads: a route of this app when the client is on that store's page, a link to the store's own host from `conta`, or nothing for a slug that is not well formed. */
+export type StoreHref = { kind: 'route' } | { kind: 'link'; href: string } | { kind: 'none' }
+
+/** storeHref is the way back to the order's store. The host is built only from a well formed slug, as for the logo. */
+export function storeHref(store: ClientStore, currentSlug: string): StoreHref {
+  if (store.slug === currentSlug) return { kind: 'route' }
+  return wellFormedSlug(store.slug) ? { kind: 'link', href: `${originOf(store.slug, baseDomain)}/` } : { kind: 'none' }
+}

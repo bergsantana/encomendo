@@ -51,6 +51,7 @@ var MeasurementsCases = []measurementsCase{
 	{"Enqueue keeps one conversion of each kind", measureEnqueue},
 	{"Stop forgets the click id, phone and ad, once", measureStop},
 	{"a store reads its own sources only, never from the store page", measureScopes},
+	{"Drop leaves the source as it is, may repeat, and is never the store page's", measureDrop},
 }
 
 // RunMeasurements runs every case; fresh makes a new harness for each.
@@ -184,5 +185,21 @@ func measureScopes(t *testing.T, h MeasurementsHarness) {
 	err := h.in(page, func(ctx context.Context) error { _, _, err := h.Measurements.Source(ctx, src.Order); return err })
 	if err == nil {
 		t.Error("the store page read a source")
+	}
+}
+
+func measureDrop(t *testing.T, h MeasurementsHarness) {
+	s := h.NewStore(t)
+	src := h.measured(t, s, shared.ID{})
+	for range 2 {
+		h.must(t, s, func(ctx context.Context) error { return h.Measurements.Drop(ctx, src.Order, h.Now()) })
+	}
+	got, ok := h.source(t, s, src.Order)
+	if !ok || !got.StoppedAt.IsZero() || got.ConsentAt.IsZero() {
+		t.Errorf("source after a drop = %+v %v, want it as it was", got, ok)
+	}
+	page := appshared.Scope{TenantID: s.Tenant, Store: true}
+	if err := h.in(page, func(ctx context.Context) error { return h.Measurements.Drop(ctx, src.Order, h.Now()) }); err == nil {
+		t.Error("the store page dropped conversions")
 	}
 }

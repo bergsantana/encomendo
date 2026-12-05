@@ -84,7 +84,9 @@ func (s *Service) Place(ctx context.Context, in apporder.StorePlaceInput) (Place
 	}
 	payOnline := approved && charge.PayableOnline(due)
 	var pix *PixView
-	if !payOnline && !placed.NoDepositDue {
+	if !payOnline && !placed.NoDepositDue && placed.PaymentTerm == nil {
+		// An order paid at checkout is paid online only: never the key
+		// (ADR 0046 answer 2).
 		pix = pixView(key)
 	}
 	out := PlacedView{
@@ -139,6 +141,7 @@ func (s *Service) confirm(ctx context.Context, c confirmation) bool {
 		Store: c.store, Number: p.Number, Lines: p.Lines, Total: p.Total, Deposit: p.Deposit,
 		Handover: p.Handover, Freight: p.Freight, Shipping: p.Shipping,
 		Pix: c.pix, PayOnline: c.payOnline, NoDepositDue: p.NoDepositDue, TrackingURL: p.TrackingURL, ReadyBy: p.ReadyBy,
+		Checkout: p.PaymentTerm,
 	})
 	s.d.Confirmations.SendOrderConfirmation(ctx, OrderConfirmation{To: p.ContactEmail, Subject: subject, Body: body})
 	return true
@@ -160,7 +163,9 @@ func (s *Service) Track(ctx context.Context, token shared.Secret) (TrackingView,
 		return TrackingView{}, err
 	}
 	out := TrackingView{Order: order, WhatsAppURL: s.link(page.WhatsAppPhone, TrackingText(order.Number))}
-	if order.Cancelled || order.DepositDue.Cents() <= 0 {
+	if order.Cancelled || order.DepositDue.Cents() <= 0 || order.PaymentTerm != nil {
+		// An order awaiting its payment at checkout is paid on this page,
+		// online only (ADR 0046 answer 2).
 		return out, nil
 	}
 	key, approved, err := s.pixKey(ctx)

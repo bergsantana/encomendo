@@ -146,7 +146,7 @@ func (s *Service) VoidPayment(ctx context.Context, in VoidPaymentInput) (View, e
 // Release lets the order go ahead without the deposit (order:override, the
 // owner's; docs/architecture.md section 4.2).
 func (s *Service) Release(ctx context.Context, in VersionInput) (View, error) {
-	return s.write(ctx, write{perm: identity.PermOrderOverride, order: in.Order, version: in.Version,
+	return s.write(ctx, write{perm: identity.PermOrderOverride, order: in.Order, version: in.Version, checkoutOK: true,
 		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 			from := o.Status()
 			if err := o.Release(w.by, w.today, w.now); err != nil {
@@ -235,7 +235,7 @@ func (s *Service) UseBackupSupplier(ctx context.Context, in ItemVersionInput) (V
 // Saving it releases the order's stock in the same transaction (stockSync;
 // ADR 0032).
 func (s *Service) Cancel(ctx context.Context, in CancelInput) (View, error) {
-	return s.write(ctx, write{perm: identity.PermOrderManage, order: in.Order, version: in.Version,
+	return s.write(ctx, write{perm: identity.PermOrderManage, order: in.Order, version: in.Version, checkoutOK: true,
 		change: func(_ context.Context, o *order.Order, w writeCtx) ([]appshared.Event, error) {
 			if err := o.Cancel(in.Reason, w.by, w.now); err != nil {
 				return nil, err

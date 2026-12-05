@@ -11,6 +11,8 @@ const pageSize = 50
 export const activeTab = 'active'
 export const handedOverTab = 'handed_over'
 export const cancelledTab = 'cancelled'
+/** awaitingPaymentTab is the chip "Aguardando pagamento" (scope `awaiting_payment`, ADR 0046): not one of the tabs, it lists the store page orders waiting for their payment at checkout, which the default list hides. */
+export const awaitingPaymentTab = 'awaiting_payment'
 
 /** tabElementId is the id of a tab's button, so the panel it opens can be named by it. */
 export function tabElementId(id: string): string {
@@ -30,12 +32,14 @@ export function statusTabId(key: string): string {
 
 /**
  * filterForTab is what the API is asked for by a tab: "Ativos" are the
- * default scope, a status tab is one status among the active orders,
- * "Entregues" and "Cancelados" are their scopes.
+ * default scope (which leaves out the orders awaiting their payment), a
+ * status tab is one status among the active orders, "Entregues" and
+ * "Cancelados" are their scopes, and the chip "Aguardando pagamento" its own.
  */
 function filterForTab(tab: string): OrderListFilter {
   if (tab === handedOverTab) return { scope: 'handed_over' }
   if (tab === cancelledTab) return { scope: 'cancelled' }
+  if (tab === awaitingPaymentTab) return { scope: 'awaiting_payment' }
   if (tab.startsWith('status:')) return { status: tab.slice('status:'.length) }
   return {}
 }

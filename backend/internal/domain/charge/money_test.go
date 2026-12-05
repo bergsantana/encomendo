@@ -6,6 +6,7 @@ import (
 	"math/bits"
 	"testing"
 
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -410,5 +411,14 @@ func TestOfferCard_MatchesTheCheckoutLines(t *testing.T) {
 	line := lines[len(lines)-1]
 	if line.Count != offer.Count || line.Installment != offer.Installment || !line.CardCost.IsZero() {
 		t.Errorf("offer %+v, checkout line %+v", offer, line)
+	}
+}
+
+func TestMinOnline_IsTheStorePageMinimum(t *testing.T) {
+	t.Parallel()
+	// ADR 0046 answer 6: the store page's minimum order is Asaas's online
+	// minimum, so every checkout amount can be paid online.
+	if MinOnlineCents != order.MinStoreOrderCents {
+		t.Errorf("MinOnlineCents %d, order.MinStoreOrderCents %d: change both together", MinOnlineCents, order.MinStoreOrderCents)
 	}
 }

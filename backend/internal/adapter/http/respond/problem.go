@@ -128,6 +128,11 @@ const (
 	CodeClaimedByOther        = "claimed_by_other"
 	CodeNotLinked             = "not_linked"
 	CodeNothingPublished      = "nothing_published"
+
+	// CodeAwaitingCheckoutPayment: the order waits for its client's payment
+	// at checkout; only cancelling, "Liberar sem o pagamento" and a new
+	// link are accepted (ADR 0046 choice J).
+	CodeAwaitingCheckoutPayment = "awaiting_checkout_payment"
 )
 
 // StatusClientClosedRequest is the status logged for a request whose client
@@ -455,7 +460,18 @@ func orderRefusalFor(err error) (Problem, bool) {
 	}
 	var ge *order.GuardError
 	var na *order.ShippedNotApplicableError
+	var below *apporder.BelowMinimumError
 	switch {
+	case errors.As(err, &below):
+		// A store page cart below the minimum (ADR 0046 answer 6): a 400 with
+		// the quote as it is now, under the code ADR 0039 gave the online
+		// minimum.
+		return Problem{
+			Status: http.StatusBadRequest, Code: CodeBelowMinimum, Title: "O pedido mínimo é " + below.Quote.Minimum.PtBR() + ".",
+			Quote: dto.NewStoreQuote(below.Quote),
+		}, true
+	case errors.Is(err, order.ErrAwaitingCheckout):
+		return refuse(CodeAwaitingCheckoutPayment, "Este pedido aguarda o pagamento do cliente. Libere sem o pagamento ou cancele.")
 	case errors.As(err, &ge):
 		p, _ := refuse(CodeGuardFailed, guardTitles[ge.Guard])
 		p.Guard = string(ge.Guard)

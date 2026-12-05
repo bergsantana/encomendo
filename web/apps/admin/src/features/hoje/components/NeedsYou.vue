@@ -94,8 +94,10 @@ function verb(need: Need): string {
 }
 
 /** paymentSentence is the product's wording for an online payment that needs the store (docs/product/design-document.md, Milestone 10 screens). */
-function paymentSentence(kind: PaymentAttentionList['items'][number]['kind']): string {
-  return kind === 'to_refund' ? 'Pagamento online acima do que falta: devolva pelo Asaas.' : 'Pagamento contestado no cartão.'
+function paymentSentence(payment: PaymentAttentionList['items'][number]): string {
+  // The system gives back a payment that came after it cancelled an unpaid checkout order; the server lists it only when Asaas refused (ADR 0046).
+  if (payment.kind === 'to_refund' && payment.orderCancelled === true) return 'Pago depois do cancelamento: a devolução automática falhou. Devolva pelo Asaas.'
+  return payment.kind === 'to_refund' ? 'Pagamento online acima do que falta: devolva pelo Asaas.' : 'Pagamento contestado no cartão.'
 }
 
 /** purchasingSentence is the product's wording for a purchasing need (docs/product/design-document.md, Changes to Hoje). */
@@ -158,7 +160,7 @@ const rows = computed<Row[]>(() => [
   ...(props.payments ?? []).map((payment) => ({
     key: `payment-${payment.attemptId}`,
     to: { name: 'order', params: { orderId: payment.orderId } },
-    sentence: paymentSentence(payment.kind),
+    sentence: paymentSentence(payment),
     verb: payment.kind === 'to_refund' ? 'Resolver' : 'Abrir pedido',
     number: payment.number,
     customerName: payment.customerName,

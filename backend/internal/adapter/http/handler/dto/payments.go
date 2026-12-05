@@ -373,6 +373,9 @@ type PaymentAttention struct {
 	Kind         appcharge.AttentionKind `json:"kind"`
 	Amount       shared.Money            `json:"amount"`
 	Since        time.Time               `json:"since"`
+	// OrderCancelled says the order was cancelled before the payment
+	// arrived (ADR 0046); absent when false.
+	OrderCancelled bool `json:"orderCancelled,omitempty"`
 }
 
 // PaymentAttentionList is the PaymentAttentionList schema.
@@ -386,6 +389,7 @@ func NewPaymentAttentionList(in []appcharge.AttentionView) PaymentAttentionList 
 	for _, a := range in {
 		out.Items = append(out.Items, PaymentAttention{
 			ChargeID: a.Charge, AttemptID: a.Attempt, OrderID: a.Order, Number: a.Number, CustomerName: a.CustomerName, Kind: a.Kind, Amount: a.Amount, Since: a.Since,
+			OrderCancelled: a.OrderCancelled,
 		})
 	}
 	return out

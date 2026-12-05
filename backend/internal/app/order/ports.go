@@ -89,8 +89,8 @@ type Repository interface {
 	// not the repository's: List applies it.
 	List(ctx context.Context, tenant shared.TenantID, f ListFilter, p shared.PageRequest) (shared.Page[order.Record], error)
 	// Active returns up to limit orders neither handed over nor cancelled,
-	// by (delivery date, id) ascending, each with when it entered its
-	// current status.
+	// nor awaiting their payment at checkout (ADR 0046), by (delivery date,
+	// id) ascending, each with when it entered its current status.
 	Active(ctx context.Context, tenant shared.TenantID, limit int) ([]ActiveOrder, error)
 	// History returns one page of an order's history, newest first, by
 	// (at, id) descending, or ErrNotFound when the store has no such order.
@@ -112,6 +112,10 @@ type Repository interface {
 	// started in [from, to), whatever their order's state now: what the
 	// weekly capacity has spent (ADR 0032).
 	StartedUnits(ctx context.Context, tenant shared.TenantID, from, to shared.CivilDate) (int, error)
+	// ExpiredCheckouts returns up to limit of the store's open orders still
+	// awaiting their payment at checkout whose deadline is not after now,
+	// earliest deadline first (ADR 0046 section 4).
+	ExpiredCheckouts(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]shared.OrderID, error)
 
 	// The store page and client area methods (ADR 0033). Postgres answers
 	// them through the store functions and the client views of 0021: none
@@ -339,6 +343,18 @@ type StoreFacts struct {
 	ProductionEnabled bool
 	// WeeklyCapacity is "Capacidade por semana", in units; 0 for no limit.
 	WeeklyCapacity int
+	// PaysAtCheckout is "Pagar ao fazer o pedido" as the store chose it
+	// (ADR 0046): nil when it never chose. A store page order takes it only
+	// while the store's account is approved too (OnlineAccount).
+	PaysAtCheckout *bool
+}
+
+// OnlineAccount answers whether the store of the scope takes online
+// payments now: its Asaas account is approved (adapter/postgres over
+// store_takes_online). The Service's port is nil while ASAAS_ENABLED is
+// off, when "Pagar ao fazer o pedido" is paused (ADR 0046 section 1).
+type OnlineAccount interface {
+	TakesOnline(ctx context.Context) (bool, error)
 }
 
 // StockReserver holds stock for order items (adapter/inproc/stock_reserver.go

@@ -63,6 +63,9 @@ func (o *Order) Change(s ChangeSpec) (ChangeResult, error) {
 	if o.Closed() {
 		return ChangeResult{}, ErrOrderClosed
 	}
+	if o.AwaitsCheckout() {
+		return ChangeResult{}, ErrAwaitingCheckout
+	}
 	if o.pastEditing() {
 		return ChangeResult{}, ErrNotEditable
 	}

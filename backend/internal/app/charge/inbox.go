@@ -146,7 +146,7 @@ func (p *InboxProcessor) Process(ctx context.Context, tenant shared.TenantID) (I
 // one runs one event's work and marks it, and says whether the batch stops
 // there (Asaas was unavailable).
 func (p *InboxProcessor) one(ctx context.Context, tenant shared.TenantID, ev InboxEvent, run *InboxRun) (bool, error) {
-	acted, err := p.work(ctx, tenant, ev)
+	acted, parsed, err := p.work(ctx, tenant, ev)
 	if err == nil {
 		if acted {
 			run.Processed++
@@ -167,6 +167,7 @@ func (p *InboxProcessor) one(ctx context.Context, tenant shared.TenantID, ev Inb
 	tries := ev.Attempts + 1
 	if permanent(err) || tries >= InboxMaxAttempts {
 		run.GaveUp++
+		p.giveUpPayment(ctx, tenant, ev, parsed, run)
 		return false, p.mark(ctx, func(ctx context.Context, now time.Time) error {
 			return p.d.Inbox.GaveUp(ctx, tenant, ev.ID, FailureKind(err), now)
 		})
@@ -181,20 +182,34 @@ func (p *InboxProcessor) one(ctx context.Context, tenant shared.TenantID, ev Inb
 // before storing it, so it means the parser changed in between.
 var errUnreadable = errors.New("charge inbox: the stored body is no webhook event")
 
-// work does what the event asks and reports whether it asked anything.
-func (p *InboxProcessor) work(ctx context.Context, tenant shared.TenantID, ev InboxEvent) (bool, error) {
+// work does what the event asks and reports whether it asked anything,
+// with the event as parsed.
+func (p *InboxProcessor) work(ctx context.Context, tenant shared.TenantID, ev InboxEvent) (bool, WebhookEvent, error) {
 	parsed, err := p.d.Parse(ev.Body)
 	if err != nil {
-		return false, errUnreadable
+		return false, WebhookEvent{}, errUnreadable
 	}
 	switch parsed.Kind {
 	case WebhookPayment:
 		_, err := p.d.System.ApplyPayment(ctx, tenant, parsed.PaymentID)
-		return true, err
+		return true, parsed, err
 	case WebhookAccount:
-		return true, p.d.System.RefreshStore(ctx, tenant)
+		return true, parsed, p.d.System.RefreshStore(ctx, tenant)
 	default:
-		return false, nil
+		return false, parsed, nil
+	}
+}
+
+// giveUpPayment, for a payment event given up on, leaves a late payment the
+// system was refunding to the owner (ForSystem.GiveUpLateRefund; ADR 0046).
+// Its own failure is recorded in run, never returned: the event is closed
+// all the same.
+func (p *InboxProcessor) giveUpPayment(ctx context.Context, tenant shared.TenantID, ev InboxEvent, parsed WebhookEvent, run *InboxRun) {
+	if parsed.Kind != WebhookPayment {
+		return
+	}
+	if err := p.d.System.GiveUpLateRefund(ctx, tenant, parsed); err != nil {
+		run.Errors = append(run.Errors, InboxError{Event: ev.ID, Type: ev.Type, Err: err})
 	}
 }
 

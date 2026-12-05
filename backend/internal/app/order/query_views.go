@@ -37,6 +37,9 @@ type SummaryView struct {
 	BalanceDue   shared.Money
 	Alerts       []AlertView  // today's; none once handed over or cancelled
 	Origin       order.Origin // "Da loja" for a store page order
+	// AwaitingPayment is "Aguardando pagamento" in place of the status
+	// badge: the order waits for its payment at checkout (ADR 0046).
+	AwaitingPayment bool
 }
 
 // toSummary builds o's list line. customerName is the customer's name.
@@ -44,7 +47,7 @@ func toSummary(o *order.Order, customerName string, today shared.CivilDate) Summ
 	v := SummaryView{
 		ID: o.ID(), Number: o.Number().String(), Customer: CustomerBrief{ID: o.Customer(), Name: customerName},
 		Status: statusView(o.Status()), DeliveryDate: o.Promise(), Total: total(o), BalanceDue: o.BalanceDue(),
-		Origin: o.Origin(),
+		Origin: o.Origin(), AwaitingPayment: o.AwaitsCheckout(),
 	}
 	alerts := o.Alerts(today)
 	for _, i := range o.Items() {
@@ -109,6 +112,8 @@ type HistoryView struct {
 	// that no delivered event confirmed (ADR 0041).
 	CarrierEvent    order.CarrierEvent
 	WithoutTracking bool
+	// Checkout marks an entry about the payment at checkout (ADR 0046).
+	Checkout bool
 }
 
 // toHistoryView maps a stored history row; itemName is the name of the
@@ -121,7 +126,7 @@ func toHistoryView(row HistoryRow, itemName string) HistoryView {
 		Payment: e.Payment, PaymentKind: e.PaymentKind, PaymentMethod: e.PaymentMethod, Online: e.Online, Installments: e.Installments,
 		OldDate: e.OldDate, NewDate: e.NewDate, Reason: e.Reason, CustomerApproved: e.CustomerApproved, Ref: e.Ref,
 		Carrier: e.Carrier, CarrierName: e.CarrierName, TrackingCode: e.TrackingCode,
-		CarrierEvent: e.CarrierEvent, WithoutTracking: e.WithoutTracking,
+		CarrierEvent: e.CarrierEvent, WithoutTracking: e.WithoutTracking, Checkout: e.Checkout,
 	}
 	if !e.By.IsZero() {
 		v.By = &ActorView{ID: e.By, Name: row.ByName}

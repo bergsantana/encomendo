@@ -35,6 +35,7 @@ func RunRepositoryContract(t *testing.T, newHarness func(t *testing.T) Harness) 
 		{"history", historyCases},
 		{"numbers", numberCases},
 		{"list", listCases},
+		{"checkout", checkoutCases},
 		{"active", activeCases},
 		{"payments", paymentCases},
 		{"handed over", handedOverCases},

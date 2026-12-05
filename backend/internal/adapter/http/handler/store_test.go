@@ -64,6 +64,11 @@ type storeCases struct {
 	// shipping makes the quote, the placed order and the tracking page carry
 	// the frete the client chose (ADR 0038).
 	shipping bool
+	// checkout makes them carry "Pagar ao fazer o pedido" (ADR 0046): a
+	// raised sinal on the quote, the payment the placed order waits for, and
+	// an expired tracking order whose late payment the store refunds; below
+	// puts the quote under the minimum.
+	checkout, below bool
 }
 
 var _ storefront.UseCases = (*storeCases)(nil)
@@ -153,6 +158,13 @@ func (u *storeCases) Quote(_ context.Context, in apporder.StoreQuoteInput) (appo
 		v.Freight, v.Total, v.FreightToAgree = ctMoney(2000), ctMoney(197000), false
 		v.Shipping = &apporder.StoreShippingChoice{Name: "Correios SEDEX", Days: 3}
 	}
+	v.Minimum = ctMoney(500)
+	if u.checkout {
+		v.PayNow = &apporder.StoreCheckoutDue{Kind: order.PaymentDeposit, Amount: ctMoney(500), Raised: true}
+	}
+	if u.below {
+		v.BelowMinimum, v.ShortOfMinimum = true, ctMoney(150)
+	}
 	return v, u.err
 }
 
@@ -186,6 +198,10 @@ func (u *storeCases) Place(_ context.Context, in apporder.StorePlaceInput) (stor
 	}
 	if v.Replayed {
 		v.TrackingURL, v.ConfirmationEmail = "", false
+	}
+	if u.checkout {
+		v.PaymentTerm = &apporder.StoreCheckoutView{Kind: order.PaymentBalance, Amount: ctMoney(195000), ExpiresAt: ctWhen.Add(24 * time.Hour)}
+		return v, nil
 	}
 	if !u.noPix {
 		v.Pix = &storefront.PixView{Kind: portal.PixEmail, Key: "loja@altarpm.com.br", Receiver: "Alta RPM"}
@@ -221,6 +237,13 @@ func (u *storeCases) Track(_ context.Context, token shared.Secret) (storefront.T
 		return storefront.TrackingView{}, u.err
 	}
 	v := storefront.TrackingView{Order: spClientView(true), WhatsAppURL: "https://wa.me/5592999990000?text=Ol%C3%A1"}
+	if u.checkout {
+		v.Order.Cancelled, v.Order.AwaitingDeposit = true, false
+		v.Order.PaymentTerm = &apporder.ClientCheckoutView{
+			State: order.CheckoutExpired, Kind: order.PaymentBalance, Amount: ctMoney(195000), ExpiresAt: ctWhen, Late: order.LateToRefund,
+		}
+		return v, nil
+	}
 	if u.shipping {
 		v.Order.Handover, v.Order.PickupAddress = order.HandoverDelivery, ""
 		v.Order.Freight, v.Order.Shipping = ctMoney(2000), &apporder.StoreShippingChoice{Name: "Correios SEDEX", Days: 3}

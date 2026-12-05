@@ -216,7 +216,12 @@ func (r *Orders) List(ctx context.Context, tenant shared.TenantID, f apporder.Li
 func narrowOrders(q *gorm.DB, f apporder.ListFilter) *gorm.DB {
 	switch f.Scope {
 	case apporder.ScopeActive:
-		q = q.Where("orders.cancelled_at IS NULL AND orders.handed_over_at IS NULL")
+		// An order awaiting its payment at checkout is no work yet; it has
+		// its own scope (ADR 0046 answer 8).
+		q = q.Where("orders.cancelled_at IS NULL AND orders.handed_over_at IS NULL").
+			Where("orders.checkout_state IS DISTINCT FROM 'awaiting'")
+	case apporder.ScopeAwaitingPayment:
+		q = q.Where("orders.cancelled_at IS NULL AND orders.handed_over_at IS NULL AND orders.checkout_state = 'awaiting'")
 	case apporder.ScopeHandedOver:
 		q = q.Where("orders.handed_over_at IS NOT NULL")
 	case apporder.ScopeCancelled:
@@ -309,7 +314,10 @@ func (r *Orders) Active(ctx context.Context, tenant shared.TenantID, limit int) 
 		return nil, nil
 	}
 	var heads []models.Order
+	// An order awaiting its checkout payment is no work yet (ADR 0046): no
+	// view built on Active lists or counts it.
 	err = db.Where("tenant_id = ? AND cancelled_at IS NULL AND handed_over_at IS NULL", tenant.String()).
+		Where("checkout_state IS DISTINCT FROM 'awaiting'").
 		Order("delivery_date, id").Limit(limit).Find(&heads).Error
 	if err != nil {
 		return nil, wrap("list active orders", err)

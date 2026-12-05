@@ -500,7 +500,7 @@ describe('Finalizar', () => {
       lines: [{ itemId: ids.item, quantity: 1 }],
       handover: 'pickup',
       contact: { name: 'Ana Souza', phone: '5592991234567', document: { kind: 'cpf', value: '52998224725' }, email: 'ana@example.com', note: 'Entregar à tarde' },
-      expected: { totalCents: 8000, readyBy: '2026-12-12' },
+      expected: { totalCents: 8000, readyBy: '2026-12-12', checkout: false },
     })
     expect(seen[0]?.body).not.toHaveProperty('website')
     expect(seen[0]?.key).toBeTruthy()
@@ -609,7 +609,7 @@ describe('Finalizar', () => {
 
     await button(wrapper, 'Fazer pedido').trigger('click')
     await waitFor(() => expect(router.currentRoute.value.path).toBe('/pedido-feito'))
-    expect(asOrder(seen[1]?.body).expected).toEqual({ totalCents: 9000, readyBy: '2026-12-14' })
+    expect(asOrder(seen[1]?.body).expected).toEqual({ totalCents: 9000, readyBy: '2026-12-14', checkout: false })
   })
 
   it('words the rate limit', async () => {

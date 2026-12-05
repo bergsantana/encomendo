@@ -19,7 +19,7 @@
  * through `useSectionNavigation`: a route for Kits prontos and Monte o seu,
  * a scroll with focus for the rest.
  */
-import { CartBar, presentationFor, StoreFooter, StoreFrame, StoreHeader } from '@encomendo/storefront'
+import { CartBar, minimumWords, presentationFor, StoreFooter, StoreFrame, StoreHeader } from '@encomendo/storefront'
 import { computed, provide, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -221,6 +221,8 @@ watch(
       :ready-by="cart.quote.readyBy"
       :updating="cart.quoting"
       :no-deposit-due="cart.quote.noDepositDue"
+      :checkout="cart.quote.checkout !== undefined"
+      :minimum-words="minimumWords(cart.quote)"
       :class="{ 'store__bar--aside': styledHome }"
       @open="router.push('/pedido')"
     />

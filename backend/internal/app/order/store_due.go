@@ -44,8 +44,20 @@ func (f *Storefront) DueFor(ctx context.Context, id shared.OrderID) (OrderDue, e
 			Order: id, Number: rec.Number.String(), Currency: a.total.Currency(),
 			DepositOwed: a.depositOwed, BalanceDue: a.balanceDue, Total: a.total, Closed: closed,
 			AwaitingDeposit: !closed && phase == workflow.PhaseAwaitingDeposit && !a.depositOwed.IsZero(),
+			Checkout:        recordCheckout(rec, a), Cancelled: rec.Cancelled,
 		}
 		return nil
 	})
 	return out, err
+}
+
+// recordCheckout is the checkout term of the client record rec, with
+// amounts a, for a charge: as dueCheckout reads it from the aggregate.
+func recordCheckout(rec ClientOrderRecord, a clientAmounts) *DueCheckout {
+	c := rec.Checkout
+	if c == nil {
+		return nil
+	}
+	kind, amount := checkoutAsk(a)
+	return &DueCheckout{State: c.State, Kind: kind, Amount: amount, ExpiresAt: c.ExpiresAt, Late: c.Late}
 }

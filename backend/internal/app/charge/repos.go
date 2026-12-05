@@ -120,14 +120,17 @@ const (
 
 // Note is one thing that happened to a Cobrança after it was made,
 // for the order screen. By is zero for the system. Amount is the refund's,
-// towards the order, and zero for a cancellation.
+// towards the order, and zero for a cancellation. Attempt names the attempt
+// of a refund the system asked (the automatic refund of a late payment,
+// ADR 0046), and is zero otherwise.
 type Note struct {
-	ID     shared.ID
-	Charge shared.ChargeID
-	Kind   NoteKind
-	By     shared.UserID
-	Amount shared.Money
-	At     time.Time
+	ID      shared.ID
+	Charge  shared.ChargeID
+	Kind    NoteKind
+	By      shared.UserID
+	Amount  shared.Money
+	At      time.Time
+	Attempt shared.ChargeAttemptID
 }
 
 // StoreSettings is what the store page may know of the store's account
@@ -293,8 +296,46 @@ type OrderDue struct {
 	// AwaitingDeposit is true while a sinal is owed, so the store page asks
 	// for it first.
 	AwaitingDeposit bool
-	// Closed is true for a cancelled or handed over order.
-	Closed bool
+	// Closed is true for a cancelled or handed over order; Cancelled for a
+	// cancelled one.
+	Closed, Cancelled bool
+	// Checkout is the order's term under "Pagar ao fazer o pedido" (ADR
+	// 0046), nil for none: while it awaits, the store page asks exactly its
+	// kind and amount; once expired, a payment that arrives goes back by
+	// itself.
+	Checkout *DueCheckout
+}
+
+// DueCheckout is an order's checkout term as the charge context reads it.
+type DueCheckout struct {
+	State     order.CheckoutState
+	Kind      order.PaymentKind
+	Amount    shared.Money
+	ExpiresAt time.Time
+	Late      order.LatePayment
+}
+
+// awaiting reports whether d waits for its checkout payment.
+func (d OrderDue) awaiting() bool {
+	return d.Checkout != nil && d.Checkout.State == order.CheckoutAwaiting && !d.Closed
+}
+
+// expired reports whether the system cancelled d unpaid, so a payment that
+// arrives is refunded by itself (ADR 0046 section 4).
+func (d OrderDue) expired() bool {
+	return d.Checkout != nil && d.Checkout.State == order.CheckoutExpired
+}
+
+// LateNote is what became of a payment the provider confirmed after the
+// system cancelled an unpaid checkout order: State, and with
+// order.LateRefunded the refund's amount, method and time.
+type LateNote struct {
+	Tenant shared.TenantID
+	Order  shared.OrderID
+	State  order.LatePayment
+	Amount shared.Money
+	Method order.PaymentMethod
+	At     time.Time
 }
 
 // OnlinePayment is a confirmed Asaas payment to record on its order.
@@ -326,6 +367,16 @@ type OrderPayments interface {
 	// RefundOnlinePayment applies a refund Asaas confirmed, as the system,
 	// and reports whether it voided the payment.
 	RefundOnlinePayment(ctx context.Context, tenant shared.TenantID, order shared.OrderID, payment shared.PaymentID, amount shared.Money, at time.Time) (voided bool, err error)
+	// ExpiredCheckouts lists, as the system, up to limit of the store's
+	// orders still awaiting their checkout payment past their deadline
+	// (ADR 0046 section 4).
+	ExpiredCheckouts(ctx context.Context, tenant shared.TenantID, limit int) ([]shared.OrderID, error)
+	// ExpireCheckout cancels such an order as the system; one paid,
+	// released or closed meanwhile is left alone.
+	ExpireCheckout(ctx context.Context, tenant shared.TenantID, order shared.OrderID) error
+	// NoteLatePayment records on an expired order what became of a payment
+	// made after its cancel; a state already noted changes nothing.
+	NoteLatePayment(ctx context.Context, n LateNote) error
 }
 
 // StoreFacts are the store's own facts the charge use cases need.

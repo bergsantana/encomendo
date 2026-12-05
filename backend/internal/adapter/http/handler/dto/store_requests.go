@@ -60,6 +60,9 @@ type StoreContactRequest struct {
 type StoreExpectedRequest struct {
 	TotalCents *int64  `json:"totalCents"`
 	ReadyBy    *string `json:"readyBy"`
+	// Checkout is whether the quote seen had "Pagar ao fazer o pedido" (ADR
+	// 0046); absent is not checked.
+	Checkout *bool `json:"checkout"`
 }
 
 // StoreOrderRequest is POST /api/v1/store/orders. Website is the honeypot:
@@ -132,7 +135,7 @@ func expectedInput(f *fields, e *StoreExpectedRequest) apporder.ExpectedQuote {
 		f.add("expected", msgRequired)
 		return apporder.ExpectedQuote{}
 	}
-	out := apporder.ExpectedQuote{TotalCents: need(f, e.TotalCents, "expected.totalCents")}
+	out := apporder.ExpectedQuote{TotalCents: need(f, e.TotalCents, "expected.totalCents"), Checkout: e.Checkout}
 	if raw := need(f, e.ReadyBy, "expected.readyBy"); e.ReadyBy != nil {
 		d, err := shared.ParseCivilDate(raw)
 		if err != nil {

@@ -35,6 +35,10 @@ type StoreDefaultsView struct {
 	StoreName      string
 	WhatsAppPhone  string
 	Workflow       tenancy.WorkflowRef
+	// PaysAtCheckout is "Pagar ao fazer o pedido" as stored (ADR 0046): nil
+	// when the store never chose. The order context reads it with whether
+	// the account is approved.
+	PaysAtCheckout *bool
 }
 
 // StoreDefaults returns the defaults of the store in the request's scope. It
@@ -93,6 +97,6 @@ func storeDefaults(ctx context.Context, tenants Tenants, tx appshared.TxManager)
 		Currency: st.Currency(), AssemblyDays: e.AssemblyDays, SafetyMarginDays: e.SafetyMarginDays,
 		StockEnabled: e.StockEnabled, ProductionEnabled: e.ProductionEnabled, PurchaseBeforeDeposit: e.PurchaseBeforeDeposit,
 		AsksDeposit: e.AsksDeposit, DepositPercent: e.DepositPercent, WeeklyCapacity: e.WeeklyCapacity, TimeZone: e.TimeZone, Slug: store.Slug().String(), StoreName: store.Name().String(),
-		WhatsAppPhone: e.WhatsAppPhone, Workflow: st.Workflow(),
+		WhatsAppPhone: e.WhatsAppPhone, Workflow: st.Workflow(), PaysAtCheckout: e.PaysAtCheckout,
 	}, nil
 }

@@ -159,6 +159,13 @@ func (b *OrderBuilder) FromStore() *OrderBuilder {
 	return b
 }
 
+// PaidAtCheckout places a store page order under "Pagar ao fazer o pedido"
+// (ADR 0046): it waits for its payment for 24 hours. Use it with FromStore.
+func (b *OrderBuilder) PaidAtCheckout() *OrderBuilder {
+	b.spec.Checkout = true
+	return b
+}
+
 // WithDocument gives the order its own CPF or CNPJ (ADR 0042), typed as a
 // person would; differs marks a store page order whose customer already had
 // another one.

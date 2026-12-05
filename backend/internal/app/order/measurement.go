@@ -39,6 +39,10 @@ type Measurements interface {
 	// Stop saves a stopped source and drops the order's conversions not yet
 	// sent, erasing their user agent and IP.
 	Stop(ctx context.Context, s order.AdSource) error
+	// Drop drops the order's conversions not yet sent, at at, erasing their
+	// user agent and IP, and leaves its source as it is: an order the system
+	// cancelled unpaid sends nothing to Meta (ADR 0046 section 8).
+	Drop(ctx context.Context, id shared.OrderID, at time.Time) error
 }
 
 // SourceRecord is a stored source and its ad's current name.

@@ -5,9 +5,11 @@
  * "Novo pedido" needs `order:write`. A link can preset the list (Hoje's
  * cards do): `?status={key}`, `?scope=handed_over` or `cancelled`, and
  * `?phase={phase}`, `?alert=true` and `?origin=store`; the address follows the tab and the alert filter, so a reload
- * lands on the same list.
+ * lands on the same list. The default list leaves out the store page orders
+ * still awaiting their payment at checkout; the chip "Aguardando pagamento"
+ * (`?scope=awaiting_payment`) lists them (ADR 0046).
  */
-import { BaseButton, isPhase, PageHeader } from '@encomendo/ui'
+import { BaseButton, IconClock, isPhase, PageHeader } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -16,7 +18,7 @@ import { usePermission } from '../../../composables/usePermission'
 import OrdersToolbar from '../components/OrdersToolbar.vue'
 import OrderTable from '../components/OrderTable.vue'
 import StatusTabs from '../components/StatusTabs.vue'
-import { activeTab, cancelledTab, handedOverTab, statusTabId, tabElementId, usePedidosStore } from '../store'
+import { activeTab, awaitingPaymentTab, cancelledTab, handedOverTab, statusTabId, tabElementId, usePedidosStore } from '../store'
 
 const store = usePedidosStore()
 const { items, tabs, hasMore, loading, loaded, loadFailed, error, tab, query, alertOnly, storeOnly, phase, phaseLabel } = storeToRefs(store)
@@ -30,6 +32,7 @@ function tabFromQuery(): string {
   if (typeof status === 'string' && status !== '') return statusTabId(status)
   if (scope === 'handed_over') return handedOverTab
   if (scope === 'cancelled') return cancelledTab
+  if (scope === 'awaiting_payment') return awaitingPaymentTab
   return activeTab
 }
 
@@ -43,7 +46,7 @@ function phaseFromQuery() {
 function queryForState(): Record<string, string> {
   const query: Record<string, string> = {}
   if (tab.value.startsWith('status:')) query.status = tab.value.slice('status:'.length)
-  else if (tab.value === handedOverTab || tab.value === cancelledTab) query.scope = tab.value
+  else if (tab.value === handedOverTab || tab.value === cancelledTab || tab.value === awaitingPaymentTab) query.scope = tab.value
   if (phase.value !== undefined) query.phase = phase.value
   if (alertOnly.value) query.alert = 'true'
   if (storeOnly.value) query.origin = 'store'
@@ -81,7 +84,17 @@ const selectedTab = computed({
 })
 
 const noFilter = (): boolean => query.value.trim() === '' && !alertOnly.value && !storeOnly.value && phase.value === undefined && tab.value === activeTab
+/** onlyTheChip is true when only the chip narrows the list: nothing typed, no alert, no "Da loja". */
+const onlyTheChip = (): boolean => query.value.trim() === '' && !alertOnly.value && !storeOnly.value && phase.value === undefined
 const empty = computed(() => loaded.value && items.value.length === 0 && !error.value && noFilter())
+
+/** awaiting is true while the chip "Aguardando pagamento" is the open list. */
+const awaiting = computed(() => tab.value === awaitingPaymentTab)
+
+/** toggleAwaiting opens the list of orders waiting for their payment, or goes back to "Ativos". */
+function toggleAwaiting(): void {
+  selectedTab.value = awaiting.value ? activeTab : awaitingPaymentTab
+}
 
 async function clearPhase(): Promise<void> {
   await store.clearPhase()
@@ -110,11 +123,23 @@ function newOrder(): void {
       :tabs="tabs"
     />
 
-    <div
-      v-if="phase !== undefined && phaseLabel"
-      class="chips"
-    >
+    <div class="chips">
       <button
+        :id="tabElementId(awaitingPaymentTab)"
+        type="button"
+        class="awaiting-chip"
+        :aria-pressed="awaiting"
+        @click="toggleAwaiting"
+      >
+        <IconClock
+          :size="16"
+          stroke-width="2"
+          aria-hidden="true"
+        />
+        Aguardando pagamento
+      </button>
+      <button
+        v-if="phase !== undefined && phaseLabel"
         type="button"
         class="chip"
         :aria-label="`Tirar o filtro ${phaseLabel}`"
@@ -123,6 +148,12 @@ function newOrder(): void {
         {{ phaseLabel }} ×
       </button>
     </div>
+    <p
+      v-if="awaiting"
+      class="muted"
+    >
+      Pedidos da loja que o cliente ainda não pagou. Não entram em Hoje, Compras nem Produção, e são cancelados sozinhos em 24 horas.
+    </p>
 
     <div
       id="orders-panel"
@@ -155,7 +186,7 @@ function newOrder(): void {
       </p>
       <template v-else-if="!error">
         <p class="muted">
-          {{ empty ? 'Nenhum pedido ainda.' : 'Nenhum pedido encontrado.' }}
+          {{ empty ? 'Nenhum pedido ainda.' : awaiting && onlyTheChip() ? 'Nenhum pedido aguardando pagamento.' : 'Nenhum pedido encontrado.' }}
         </p>
         <BaseButton
           v-if="empty && canWrite"
@@ -196,7 +227,16 @@ p {
 [role='alert'] {
   font-weight: 600;
 }
-.chip {
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--enc-space-2);
+}
+.chip,
+.awaiting-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--enc-space-1);
   min-height: var(--enc-control-height);
   padding: 0 12px;
   border: 1px solid var(--enc-secondary-border);
@@ -206,6 +246,9 @@ p {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+.awaiting-chip[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--enc-ink);
 }
 .muted {
   color: var(--enc-ink-secondary);

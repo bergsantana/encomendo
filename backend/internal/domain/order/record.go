@@ -62,6 +62,9 @@ type Record struct {
 	Document        customer.Document
 	DocumentDiffers bool
 
+	// Checkout is the order's checkout term (ADR 0046), nil for none.
+	Checkout *Checkout
+
 	// ProgressUnread says the scope that read the record cannot see the
 	// items' progress (a store page or a client; ADR 0032), so every item's
 	// Stock and StartedOn are empty though a reserved item says reserved.
@@ -129,7 +132,7 @@ func (o *Order) Record() Record {
 		CarrierDeliveredAt: o.carrierDeliveredAt,
 		Tracking:           o.tracking, CreatedAt: o.createdAt, CreatedBy: o.createdBy, Version: o.version,
 		Origin: o.origin, Contact: clonePtr(o.contact), ClientAccount: o.clientAccount,
-		Document: o.document, DocumentDiffers: o.documentDiffers,
+		Document: o.document, DocumentDiffers: o.documentDiffers, Checkout: clonePtr(o.checkout),
 	}
 	if o.Phase() == workflow.PhaseCancelled {
 		r.StatusKey = o.lastStatus().Key
@@ -186,6 +189,9 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 	if !origin.Valid() || (origin == OriginStore) != (r.Contact != nil) {
 		return nil, fmt.Errorf("%w: order %v has origin %q", ErrInvalidRecord, r.ID, r.Origin)
 	}
+	if !checkCheckoutRecord(r.Checkout, origin, !r.CancelledAt.IsZero()) {
+		return nil, fmt.Errorf("%w: order %v has a checkout term that does not fit it", ErrInvalidRecord, r.ID)
+	}
 	if s := r.Terms.Shipping; s != nil && (r.Terms.Handover != HandoverDelivery || s.Option.Price.Currency() != r.Terms.Freight.Currency()) {
 		// A quoted option belongs to a delivery, in the order's currency; the frete may
 		// differ from its price once staff adjusted it, so it is not compared.
@@ -200,6 +206,7 @@ func Restore(r Record, wf workflow.Workflow) (*Order, error) {
 		tracking:           r.Tracking, createdAt: r.CreatedAt, createdBy: r.CreatedBy, version: r.Version,
 		origin: origin, contact: clonePtr(r.Contact), clientAccount: r.ClientAccount,
 		document: r.Document, documentDiffers: r.DocumentDiffers && !r.Document.IsZero(),
+		checkout: clonePtr(r.Checkout),
 	}
 	if !r.CancelledAt.IsZero() {
 		o.cancelledFrom, o.status = status, workflow.Cancelled

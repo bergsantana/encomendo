@@ -28,7 +28,8 @@ var ErrNothingToCharge = fmt.Errorf("charge: nothing is owed of that kind: %w", 
 // It returns ErrIdempotencyKeyRequired, a ValidationError on "kind",
 // charge.ErrAccountNotApproved when the store can't charge online yet,
 // ErrNothingToCharge, charge.ErrBelowMinimum (with the message "Pagamentos
-// online a partir de R$ 5,00.") and ErrOnlinePaymentOff for a closed order.
+// online a partir de R$ 5,00."), ErrOnlinePaymentOff for a closed order and
+// order.ErrAwaitingCheckout for one awaiting its payment at checkout.
 func (s *Service) CreateCharge(ctx context.Context, in CreateChargeInput) (OrderCharge, error) {
 	by, err := authz.Require(ctx, identity.PermOrderWrite)
 	if err != nil {
@@ -97,6 +98,10 @@ func (s *Service) newStaffCharge(ctx context.Context, by shared.Principal, in Cr
 	due, err := s.d.Orders.DueFor(ctx, tenant, in.Order)
 	if err != nil {
 		return nil, fmt.Errorf("read what the order owes: %w", err)
+	}
+	if due.awaiting() {
+		// The store page asks the checkout payment itself (ADR 0046 choice J).
+		return nil, order.ErrAwaitingCheckout
 	}
 	if due.Closed {
 		return nil, ErrOnlinePaymentOff

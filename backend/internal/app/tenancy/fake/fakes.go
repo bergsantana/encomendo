@@ -207,3 +207,49 @@ func (m *Mailer) Sent() []apptenancy.InvitationEmail {
 	defer m.mu.Unlock()
 	return slices.Clone(m.sent)
 }
+
+// Online is an OnlineAccount whose answer the test sets: whether the
+// store's Asaas account is approved (ADR 0046). It answers in any scope
+// with a tenant, as store_takes_online does.
+type Online struct {
+	mu       sync.Mutex
+	approved map[shared.TenantID]bool
+	fail     error
+}
+
+// NewOnline returns an OnlineAccount where no store is approved.
+func NewOnline() *Online { return &Online{approved: map[shared.TenantID]bool{}} }
+
+// Set says whether tenant's account is approved.
+func (o *Online) Set(tenant shared.TenantID, approved bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.approved[tenant] = approved
+}
+
+// Fail makes every later call return err.
+func (o *Online) Fail(err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.fail = err
+}
+
+// TakesOnline implements apptenancy.OnlineAccount for the scope's store. It
+// needs the caller's transaction, as the real one reads in it.
+func (o *Online) TakesOnline(ctx context.Context) (bool, error) {
+	if !sharedfake.InTx(ctx) {
+		return false, appshared.ErrNoTransaction
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.fail != nil {
+		return false, o.fail
+	}
+	tenant := appshared.ScopeFrom(ctx).TenantID
+	if tenant.IsZero() {
+		return false, nil
+	}
+	return o.approved[tenant], nil
+}
+
+var _ apptenancy.OnlineAccount = (*Online)(nil)

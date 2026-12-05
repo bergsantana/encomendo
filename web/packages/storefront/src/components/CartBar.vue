@@ -22,6 +22,10 @@ defineProps<{
   updating?: boolean
   /** noDepositDue is the quote's flag: no sinal is awaited, so the date counts from the order, not from the sinal. */
   noDepositDue?: boolean
+  /** checkout says the order is paid at once ("Pagar ao fazer o pedido", ADR 0046): the date counts from the payment. */
+  checkout?: boolean
+  /** minimumWords is "O pedido mínimo é R$ 5,00. Faltam R$ …" while the cart is below the minimum; the bar says it and keeps "Ver pedido". */
+  minimumWords?: string | null
 }>()
 
 defineEmits<{ open: [] }>()
@@ -52,7 +56,7 @@ defineEmits<{ open: [] }>()
           v-else
           class="cart-bar__hint"
         >
-          {{ noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje.' }}
+          {{ checkout ? 'Se o pedido for pago hoje.' : noDepositDue ? 'Se o pedido for feito hoje.' : 'Se o sinal for pago hoje.' }}
         </p>
       </template>
       <p
@@ -61,6 +65,13 @@ defineEmits<{ open: [] }>()
         role="status"
       >
         Atualizando o total…
+      </p>
+      <p
+        v-if="minimumWords"
+        class="cart-bar__minimum"
+        role="status"
+      >
+        {{ minimumWords }}
       </p>
     </div>
     <BaseButton
@@ -98,6 +109,10 @@ defineEmits<{ open: [] }>()
 .cart-bar__hint {
   color: var(--enc-ink-secondary);
   font-size: 13px;
+}
+.cart-bar__minimum {
+  font-weight: 600;
+  font-size: 14px;
 }
 .cart-bar > :last-child {
   flex-shrink: 0;

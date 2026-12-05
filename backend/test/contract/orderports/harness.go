@@ -52,6 +52,11 @@ type Harness struct {
 	// superuser, since the payment's attempt is a foreign key and its
 	// installments are read from it; the fake needs only the ids.
 	NewChargeAttempt func(t *testing.T, tenant shared.TenantID, order shared.OrderID, installments int) (shared.ChargeID, shared.ChargeAttemptID)
+	// EnableCheckout turns the store's "Pagar ao fazer o pedido" on with an
+	// approved Asaas account, so a store page order may be placed under it
+	// (ADR 0046). Postgres writes the setting and the account as the
+	// superuser; the fake needs nothing.
+	EnableCheckout func(t *testing.T, tenant shared.TenantID)
 }
 
 // store is one store of the suite with the staff user that acts in it.
@@ -151,7 +156,11 @@ type build struct {
 	choice    *shipping.Choice  // the quoted frete option the order took (ADR 0038): a delivery
 	document  customer.Document // the order's own CPF or CNPJ (ADR 0042)
 	differs   bool              // a store page order's "not the customer's" mark
+	checkout  bool              // placed under "Pagar ao fazer o pedido" (ADR 0046)
 }
+
+// atCheckout places a store page order under "Pagar ao fazer o pedido".
+func atCheckout() buildOpt { return func(b *build) { b.checkout = true } }
 
 // buildOpt changes a build.
 type buildOpt func(*build)
@@ -288,7 +297,7 @@ func (h Harness) newOrder(t *testing.T, s store, n order.Number, opts ...buildOp
 	spec := order.NewSpec{
 		Tenant: s.id, ID: id, Number: n, Customer: b.customer, Workflow: h.Workflow, Lines: lines, Terms: terms,
 		Tracking: tracking, By: s.principal(t), Now: b.now, Today: today(b.now),
-		Document: b.document, DocumentDiffers: b.differs,
+		Document: b.document, DocumentDiffers: b.differs, Checkout: b.checkout,
 	}
 	if b.fromStore {
 		asStoreOrder(t, &spec)

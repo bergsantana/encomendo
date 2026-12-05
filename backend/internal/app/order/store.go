@@ -99,6 +99,21 @@ type StoreQuoteView struct {
 	// FreightToAgree is "Frete a combinar com a loja", on a delivery with no
 	// option chosen.
 	FreightToAgree bool
+	// Checkout is "Pagar agora" (ADR 0046): this cart, placed now, is paid
+	// online at "Fazer pedido e pagar"; nil while the option is off or
+	// paused.
+	//
+	// The field is not named Checkout: no client type's field may read
+	// "check", the staff word for an item's conference (rule 7's test).
+	PayNow *StoreCheckoutDue
+	// Minimum is the store page's minimum order and BelowMinimum says the
+	// items add up to less ("O pedido mínimo é R$ 5,00.", ADR 0046).
+	Minimum      shared.Money
+	BelowMinimum bool
+	// ShortOfMinimum is "Faltam R$ {valor}.": what the items lack, with
+	// BelowMinimum only (the API's missingToMinimum; no client field may
+	// read "missing", the staff word for an item not received).
+	ShortOfMinimum shared.Money
 }
 
 // StoreQuoteLine is one line of the cart: a kit or a loose item.
@@ -174,14 +189,7 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 				return err
 			}
 		}
-		contact, err := quoteContact()
-		if err != nil {
-			return err
-		}
-		o, onShelf, err := s.newStoreOrder(ctx, storeDraft{
-			tenant: caller.Tenant, lines: lines, terms: terms, customer: shared.CustomerID(s.d.IDs.NewID()),
-			number: 1, tracking: quoteTracking(), contact: contact,
-		}, w)
+		o, onShelf, err := s.quoteOrder(ctx, caller.Tenant, lines, terms, w)
 		if err != nil {
 			return err
 		}
@@ -190,6 +198,24 @@ func (f *Storefront) Quote(ctx context.Context, in StoreQuoteInput) (StoreQuoteV
 		return nil
 	})
 	return out, err
+}
+
+// quoteOrder makes, in memory, the order a quote of lines on terms
+// stands for: a stand-in customer, contact and number, and the store's
+// "Pagar ao fazer o pedido" when it is active (ADR 0046).
+func (s *Service) quoteOrder(ctx context.Context, tenant shared.TenantID, lines []order.LineSpec, terms order.Terms, w writeCtx) (*order.Order, map[shared.OrderItemID]bool, error) {
+	contact, err := quoteContact()
+	if err != nil {
+		return nil, nil, err
+	}
+	checkout, err := s.checkoutActive(ctx, w.facts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.newStoreOrder(ctx, storeDraft{
+		tenant: tenant, lines: lines, terms: terms, customer: shared.CustomerID(s.d.IDs.NewID()),
+		number: 1, tracking: quoteTracking(), contact: contact, checkout: checkout,
+	}, w)
 }
 
 // quotePick returns the freight pick Quote acts on: the client's pick for a
@@ -296,6 +322,8 @@ type storeDraft struct {
 	// the customer keeps another one.
 	document customer.Document
 	differs  bool
+	// checkout places it under "Pagar ao fazer o pedido" (ADR 0046).
+	checkout bool
 }
 
 // newStoreOrder makes the store page order of d on the store's current
@@ -311,6 +339,7 @@ func (s *Service) newStoreOrder(ctx context.Context, d storeDraft, w writeCtx) (
 		Tenant: d.tenant, ID: shared.OrderID(s.d.IDs.NewID()), Number: d.number, Customer: d.customer,
 		Workflow: wf, Lines: d.lines, Terms: d.terms, Tracking: d.tracking, Now: w.now, Today: w.today,
 		Origin: order.OriginStore, Contact: d.contact, Document: d.document, DocumentDiffers: d.differs,
+		Checkout: d.checkout,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -360,6 +389,11 @@ func storeQuoteView(o *order.Order, onShelf map[shared.OrderItemID]bool) StoreQu
 		Total: total(o), Freight: t.Freight, Shipping: storeChoice(t.Shipping),
 		Deposit: o.DepositDue(), DepositPercent: t.DepositPercent, NoDepositDue: o.NoDepositDue(), ReadyBy: o.Promise(),
 		FreightToAgree: t.Handover == order.HandoverDelivery && t.Shipping == nil,
+		PayNow:         storeCheckoutDue(o), Minimum: storeMinimum(t.Freight.Currency()),
+		BelowMinimum: o.BelowStoreMinimum(),
+	}
+	if v.BelowMinimum {
+		v.ShortOfMinimum = shortOfMinimum(o)
 	}
 	for _, l := range o.Lines() {
 		ql := StoreQuoteLine{Price: l.Price()}

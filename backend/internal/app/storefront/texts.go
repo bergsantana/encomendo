@@ -35,6 +35,10 @@ type ConfirmationFacts struct {
 	NoDepositDue bool
 	TrackingURL  string
 	ReadyBy      shared.CivilDate
+	// Checkout is the payment the order waits for under "Pagar ao fazer o
+	// pedido" (ADR 0046): the email asks it within 24 hours on the order's
+	// link, and shows no PIX key.
+	Checkout *apporder.StoreCheckoutView
 }
 
 // BuildConfirmation writes the confirmation email of a store page order:
@@ -51,6 +55,10 @@ func BuildConfirmation(f ConfirmationFacts) (subject, body string) {
 	}
 	writeFreight(&b, f)
 	fmt.Fprintf(&b, "\nTotal %s\n", f.Total.PtBR())
+	if f.Checkout != nil {
+		writeCheckout(&b, f)
+		return subject, b.String()
+	}
 	switch {
 	case f.NoDepositDue:
 		b.WriteString("\nSeu pedido está confirmado.\n")
@@ -174,4 +182,17 @@ func formatDate(d shared.CivilDate) string {
 		return ""
 	}
 	return s[8:10] + "/" + s[5:7] + "/" + s[0:4]
+}
+
+// writeCheckout ends the email of an order awaiting its payment at checkout
+// (docs/product/design-document.md, E-mail "Pedido feito"; ADR 0046).
+func writeCheckout(b *strings.Builder, f ConfirmationFacts) {
+	what := "o pedido"
+	if f.Checkout.Kind == order.PaymentDeposit {
+		what = "o sinal de " + f.Checkout.Amount.PtBR()
+	}
+	fmt.Fprintf(b, "\nPague %s em até 24 horas pelo link do pedido: %s. Sem o pagamento, o pedido é cancelado.\n", what, f.TrackingURL)
+	if !f.ReadyBy.IsZero() {
+		fmt.Fprintf(b, "\nPronto até %s, se for pago hoje.\n", formatDate(f.ReadyBy))
+	}
 }

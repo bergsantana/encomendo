@@ -61,6 +61,7 @@ type chargeJobs interface {
 	Unsettled(ctx context.Context, tenant shared.TenantID, olderThan time.Time, limit int) ([]string, error)
 	ExpireCharges(ctx context.Context, tenant shared.TenantID, limit int) (int, error)
 	Holding(ctx context.Context, tenant shared.TenantID, since time.Time, limit int) ([]string, error)
+	ExpireCheckouts(ctx context.Context, tenant shared.TenantID, limit int) (int, error)
 }
 
 // paymentJobs is the worker's Asaas side, built only when ASAAS_ENABLED is
@@ -71,8 +72,10 @@ type chargeJobs interface {
 //   - inboxRound, every OUTBOX_INTERVAL: each store's webhook events;
 //   - readBackRound, every ReadBackEvery: for each approved account, the
 //     payments still pending after ReadBackAge are read back, in case a
-//     webhook was lost or Asaas paused the queue, and the staff Cobranças
-//     past their 3 days are closed;
+//     webhook was lost or Asaas paused the queue, the staff Cobranças past
+//     their 3 days are closed, and the unpaid orders of "Pagar ao fazer o
+//     pedido" past their 24 hours are cancelled, their payments at Asaas
+//     first (ADR 0046);
 //   - dailyRound, every DailyEvery: each account's state is read with its
 //     own key, which also keeps the key alive (Asaas disables a key unused
 //     for 3 months; ADR 0039 section 1), and each approved store's
@@ -200,6 +203,13 @@ func (p *paymentJobs) readBackRound(ctx context.Context) {
 			n, err := p.charges.ExpireCharges(ctx, s.Tenant, ExpireBatch)
 			if n > 0 {
 				p.log.Info("expire charges", "tenant", s.Tenant.String(), "expired", n)
+			}
+			return err
+		})
+		p.guard(ctx, "expire checkouts", s.Tenant, func(ctx context.Context) error {
+			n, err := p.charges.ExpireCheckouts(ctx, s.Tenant, ExpireBatch)
+			if n > 0 {
+				p.log.Info("expire checkouts", "tenant", s.Tenant.String(), "expired", n)
 			}
 			return err
 		})
