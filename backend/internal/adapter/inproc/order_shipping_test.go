@@ -203,7 +203,7 @@ func (a accessUsers) UsersByID(context.Context, []shared.UserID) ([]apptenancy.U
 func accessFixtures(t *testing.T, status tenancy.Status, role shared.Role) (accessTenants, accessMembers, accessUsers, shared.TenantID, shared.UserID) {
 	t.Helper()
 	tenant, user := shared.TenantID(shared.NewV7(1, [10]byte{1})), shared.UserID(shared.NewV7(1, [10]byte{2}))
-	tn, err := tenancy.RestoreTenant(tenancy.TenantRecord{ID: tenant, Slug: "alta-rpm", Name: "Alta RPM", Status: status, Version: 1, CreatedAt: time.Unix(1, 0).UTC()})
+	tn, err := tenancy.RestoreTenant(tenancy.TenantRecord{ID: tenant, Slug: "alta-rpm", Name: "Alta RPM", Status: status, FeeBasisPoints: 100, Version: 1, CreatedAt: time.Unix(1, 0).UTC()})
 	if err != nil {
 		t.Fatal(err)
 	}

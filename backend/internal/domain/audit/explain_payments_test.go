@@ -78,6 +78,31 @@ func TestExplain_InstallmentCostIsTheOwnersAlone(t *testing.T) {
 	}
 }
 
+// Who pays anticipation ("Taxa de antecipação", ADR 0048 choice H) is the
+// owner's alone too: the admin reads only that the account changed.
+func TestExplain_AnticipationPayerIsTheOwnersAlone(t *testing.T) {
+	t.Parallel()
+	before := data(t, "id", "a1", "state", "approved", "anticipation", true, "anticipation_payer", "store", "installment_cost", "store")
+	after := data(t, "id", "a1", "state", "approved", "anticipation", true, "anticipation_payer", "client", "installment_cost", "store")
+	rows := []Row{accountRow(t, RowUpdate, before, after)}
+
+	got := Explain(rows, owner)
+	if len(got) != 1 || len(got[0].Changes) != 1 {
+		t.Fatalf("owner entries = %+v", got)
+	}
+	if c := got[0].Changes[0]; c.Field != "anticipation_payer" || c.Label != "Taxa de antecipação" ||
+		string(c.From) != `"A loja paga"` || string(c.To) != `"O cliente paga"` {
+		t.Errorf("the owner reads %+v", c)
+	}
+	for _, e := range Explain(rows, admin) {
+		for _, c := range e.Changes {
+			if c.Field == "anticipation_payer" {
+				t.Errorf("the admin reads who pays anticipation: %+v", c)
+			}
+		}
+	}
+}
+
 func TestExplain_ChargesOfAnOrder(t *testing.T) {
 	t.Parallel()
 	order := "0190a7a0-0000-7000-8000-000000000001"

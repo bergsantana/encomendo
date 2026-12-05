@@ -17,6 +17,13 @@
 //	                      localhost,127.0.0.1). Asaas's invoice URLs are
 //	                      always https, and charge_attempts refuses any
 //	                      other, so FAKEASAAS_PUBLIC_URL names this address.
+//	FAKEASAAS_ANTICIPATION_BP
+//	                      the monthly anticipation rates GET /myAccount/fees
+//	                      reports, in basis points: "249" for 1x and
+//	                      installments alike, or "200,249" for 1x, then
+//	                      installments. Empty reports none, so the API prices
+//	                      with ASAAS_ANTICIPATION_RATES, its table (ADR 0048
+//	                      choice F); a rate above 400 is the suspect case.
 //
 // The pages are at /dev (accounts and payments) and /i/{id} (an invoice).
 package main
@@ -24,11 +31,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,9 +55,11 @@ func main() {
 
 func run(log *slog.Logger) error {
 	addr := env("FAKEASAAS_ADDR", ":8082")
-	fake := asaasfake.New(asaasfake.Options{
-		ParentKey: os.Getenv("FAKEASAAS_PARENT_KEY"), PublicURL: os.Getenv("FAKEASAAS_PUBLIC_URL"),
-	})
+	opts := asaasfake.Options{ParentKey: os.Getenv("FAKEASAAS_PARENT_KEY"), PublicURL: os.Getenv("FAKEASAAS_PUBLIC_URL")}
+	if err := anticipationFees(&opts, os.Getenv("FAKEASAAS_ANTICIPATION_BP")); err != nil {
+		return err
+	}
+	fake := asaasfake.New(opts)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := newServer(addr, fake.Handler())
@@ -101,6 +113,31 @@ func startTLS(ctx context.Context, addr string, h http.Handler, errs chan<- erro
 	srv := newServer(addr, h)
 	go func() { errs <- serveTLS(srv, listener, cert) }()
 	return srv, nil
+}
+
+// anticipationFees sets the anticipation rates of opts from
+// FAKEASAAS_ANTICIPATION_BP: none when empty, one rate for 1x and
+// installments alike, or two, comma separated.
+func anticipationFees(opts *asaasfake.Options, value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		opts.NoAnticipationFees = true
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	if len(parts) > 2 {
+		return fmt.Errorf("FAKEASAAS_ANTICIPATION_BP %q: want one rate or two, comma separated", value)
+	}
+	var rates []int
+	for _, p := range parts {
+		bp, err := strconv.Atoi(strings.TrimSpace(p))
+		if err != nil || bp < 1 || bp > 10000 {
+			return fmt.Errorf("FAKEASAAS_ANTICIPATION_BP %q: each rate is 1 to 10000 basis points", value)
+		}
+		rates = append(rates, bp)
+	}
+	opts.AnticipationFees = &asaasfake.AnticipationFees{OneBP: rates[0], InstallmentBP: rates[len(rates)-1]}
+	return nil
 }
 
 func env(key, fallback string) string {

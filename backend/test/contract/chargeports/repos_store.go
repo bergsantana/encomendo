@@ -18,6 +18,7 @@ var storeCases = []reposCase{
 	{"the key comes only for an order of the store that owes money", storeKey},
 	{"the store page opens a charge bounded by what the order owes", storeOpen},
 	{"the store page adds an attempt and reads it, never with the fee", storeAttempt},
+	{"the store page's card attempt keeps its fee rate and anticipation, at the store's rate only", storeCardAttempt},
 	{"a token of another store names no order and no charge", storeOtherToken},
 	{"the store functions need a store page scope", storeNeedsStoreScope},
 }
@@ -50,8 +51,25 @@ func storeSettings(t *testing.T, h ReposHarness) {
 		}
 		return h.Accounts.Save(ctx, a)
 	})
-	if got := read(); !got.Approved || got.InstallmentCost != charge.InstallmentCostStore {
+	if got := read(); !got.Approved || got.InstallmentCost != charge.InstallmentCostStore || got.Anticipation ||
+		got.AnticipationPayer != charge.AnticipationPayerStore {
 		t.Errorf("an approved account: %+v", got)
+	}
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		a, _, err := h.Accounts.ByTenant(ctx, s.Tenant)
+		if err != nil {
+			return err
+		}
+		if err := a.SetAnticipation(true); err != nil {
+			return err
+		}
+		if err := a.SetAnticipationPayer(charge.AnticipationPayerClient); err != nil {
+			return err
+		}
+		return h.Accounts.Save(ctx, a)
+	})
+	if got := read(); !got.Approved || !got.Anticipation || got.AnticipationPayer != charge.AnticipationPayerClient {
+		t.Errorf("an account whose client pays anticipation: %+v", got)
 	}
 }
 
@@ -180,6 +198,79 @@ func storeAttempt(t *testing.T, h ReposHarness) {
 	})
 	if closed {
 		t.Error("an attempt was added to a charge the order does not have")
+	}
+}
+
+func storeCardAttempt(t *testing.T, h ReposHarness) {
+	s := h.NewStore(t)
+	o := h.NewStoreOrder(t, s.Tenant)
+	h.newAccount(t, s, true)
+	chargeID := shared.ChargeID(h.NewID())
+	h.must(t, s.Page(), func(ctx context.Context) error {
+		ok, err := h.StoreCharges.OpenCharge(ctx, o.Token, chargeID, order.PaymentDeposit, brl(t, 10000))
+		if err == nil && !ok {
+			t.Error("OpenCharge answered false")
+		}
+		return err
+	})
+	card := func(rate charge.FeeRate, payment string) appcharge.NewAttempt {
+		price, err := charge.PriceOf(charge.PriceSpec{
+			Amount: brl(t, 10000), Method: charge.MethodCard, Installments: 3, Terms: anticipatedTerms(t), FeeRate: rate,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return appcharge.NewAttempt{
+			ID: shared.ChargeAttemptID(h.NewID()), Charge: chargeID, Method: charge.MethodCard, Installments: 3, Price: price,
+			Refs: charge.ProviderRefs{Payment: payment, Installment: "ins_" + payment, InvoiceURL: "https://asaas.test/i/" + payment},
+		}
+	}
+	add := func(a appcharge.NewAttempt) bool {
+		var ok bool
+		h.must(t, s.Page(), func(ctx context.Context) error {
+			var err error
+			ok, err = h.StoreCharges.AddAttempt(ctx, o.Token, a)
+			return err
+		})
+		return ok
+	}
+	other := card(250, "pay_other_rate")
+	if add(other) {
+		t.Error("an attempt priced at 2,5% was added for a store at 1%")
+	}
+	attempt := card(charge.DefaultFeeRate, "pay_card")
+	if attempt.Price.Anticipation.IsZero() || attempt.Price.AnticipationSource != charge.AnticipationFromTable {
+		t.Fatalf("the card's price has no anticipation estimate: %+v", attempt.Price)
+	}
+	if !add(attempt) {
+		t.Fatal("AddAttempt answered false for an open charge at the store's rate")
+	}
+	h.must(t, s.Staff(), func(ctx context.Context) error {
+		c, err := h.Charges.ByID(ctx, s.Tenant, chargeID)
+		if err != nil {
+			return err
+		}
+		if n := len(c.Attempts()); n != 1 {
+			t.Fatalf("staff see %d attempts, want the one at the store's rate", n)
+		}
+		if got := c.Attempts()[0].Price(); got != attempt.Price {
+			t.Errorf("stored price = %+v, want %+v", got, attempt.Price)
+		}
+		return nil
+	})
+}
+
+// anticipatedTerms are card terms with anticipation on, the client paying
+// both it and the installments, at the server's table rates.
+func anticipatedTerms(t *testing.T) charge.CardTerms {
+	t.Helper()
+	table, err := charge.NewAnticipationTable(200, 249)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return charge.CardTerms{
+		Rates: rates(t), InstallmentCost: charge.InstallmentCostClient, Anticipation: true,
+		AnticipationPayer: charge.AnticipationPayerClient, AnticipationRates: table,
 	}
 }
 

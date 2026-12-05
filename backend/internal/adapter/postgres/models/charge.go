@@ -28,6 +28,7 @@ type PaymentAccount struct {
 	State             string     `gorm:"column:state"`
 	StateReason       *string    `gorm:"column:state_reason"`
 	Anticipation      bool       `gorm:"column:anticipation"`
+	AnticipationPayer string     `gorm:"column:anticipation_payer"`
 	InstallmentCost   string     `gorm:"column:installment_cost"`
 	TermsVersion      string     `gorm:"column:terms_version"`
 	TermsAcceptedBy   string     `gorm:"column:terms_accepted_by"`
@@ -42,7 +43,7 @@ func (PaymentAccount) TableName() string { return "payment_accounts" }
 
 // PaymentAccountColumns reads a payment_accounts row into PaymentAccount.
 const PaymentAccountColumns = "tenant_id, id, provider_account_id, wallet_id, api_key_ciphertext, api_key_key_id, webhook_token_hash, " +
-	"account_ref, state, state_reason, anticipation, installment_cost, terms_version, terms_accepted_by, terms_accepted_at, " +
+	"account_ref, state, state_reason, anticipation, anticipation_payer, installment_cost, terms_version, terms_accepted_by, terms_accepted_at, " +
 	"last_refreshed_at, version, created_at"
 
 // PaymentAccountFromDomain returns the row of a new account with its
@@ -61,7 +62,8 @@ func PaymentAccountFromDomain(a *charge.Account, s appcharge.AccountSecrets) (Pa
 	m := PaymentAccount{
 		TenantID: r.Tenant.String(), ID: r.ID.String(), ProviderAccountID: &r.ProviderAccount, WalletID: &r.Wallet,
 		APIKeyCiphertext: s.KeyCiphertext, APIKeyKeyID: &s.KeyID, WebhookTokenHash: s.WebhookTokenHash[:], AccountRef: s.Ref,
-		State: string(r.State), Anticipation: r.Anticipation, InstallmentCost: string(r.InstallmentCost), TermsVersion: label,
+		State: string(r.State), Anticipation: r.Anticipation, AnticipationPayer: string(r.AnticipationPayer),
+		InstallmentCost: string(r.InstallmentCost), TermsVersion: label,
 		TermsAcceptedBy: r.Terms.By.String(), TermsAcceptedAt: r.Terms.At.UTC(), Version: r.Version, CreatedAt: r.CreatedAt.UTC(),
 	}
 	if reason != "" {
@@ -71,7 +73,7 @@ func PaymentAccountFromDomain(a *charge.Account, s appcharge.AccountSecrets) (Pa
 }
 
 // PaymentAccountUpdate returns the columns of payment_accounts an update may
-// change, the ones 0029 grants; version is the new one.
+// change, the ones 0029 and 0042 grant; version is the new one.
 func PaymentAccountUpdate(a *charge.Account, version int) (map[string]any, error) {
 	r := a.Record()
 	label, ok := appcharge.TermsLabel(r.Terms.Version)
@@ -83,7 +85,8 @@ func PaymentAccountUpdate(a *charge.Account, version int) (map[string]any, error
 		reason = r.Reason
 	}
 	return map[string]any{
-		"state": string(r.State), "state_reason": reason, "anticipation": r.Anticipation, "installment_cost": string(r.InstallmentCost),
+		"state": string(r.State), "state_reason": reason, "anticipation": r.Anticipation,
+		"anticipation_payer": string(r.AnticipationPayer), "installment_cost": string(r.InstallmentCost),
 		"terms_version": label, "terms_accepted_by": r.Terms.By.String(), "terms_accepted_at": r.Terms.At.UTC(),
 		"version": version, "updated_at": gorm.Expr("now()"),
 	}, nil
@@ -100,11 +103,9 @@ func (m PaymentAccount) ToDomain() (*charge.Account, appcharge.AccountSecrets, e
 	if !ok {
 		return nil, sec, fmt.Errorf("payment account %s accepted terms %q, which this build does not know", m.ID, m.TermsVersion)
 	}
-	// The store pays anticipation on every row until payment_accounts has
-	// anticipation_payer (ADR 0048, migration 0042 with PR 4).
 	rec := charge.AccountRecord{
 		ProviderAccount: *m.ProviderAccountID, Wallet: *m.WalletID, State: charge.AccountState(m.State), Anticipation: m.Anticipation,
-		AnticipationPayer: charge.AnticipationPayerStore, InstallmentCost: charge.InstallmentCost(m.InstallmentCost),
+		AnticipationPayer: charge.AnticipationPayer(m.AnticipationPayer), InstallmentCost: charge.InstallmentCost(m.InstallmentCost),
 		CreatedAt: m.CreatedAt.UTC(), Version: m.Version, Terms: charge.TermsAcceptance{Version: version, At: m.TermsAcceptedAt.UTC()},
 	}
 	if m.StateReason != nil {
@@ -154,9 +155,10 @@ func (Charge) TableName() string { return "charges" }
 // ChargeColumns reads a charges row into Charge.
 const ChargeColumns = "tenant_id, id, order_id, kind, amount_cents, currency, origin, expires_at, state, created_by, version, created_at"
 
-// ChargeAttempt maps charge_attempts (0029): one Asaas payment made for a
-// Cobrança. The Pix code and its image are written by the store page
-// function only.
+// ChargeAttempt maps charge_attempts (0029, 0042): one Asaas payment made
+// for a Cobrança, with the fee rate it was priced at and, for a card made
+// while anticipation was on, the anticipation estimate and its source. The
+// Pix code and its image are written by the store page function only.
 type ChargeAttempt struct {
 	TenantID              string     `gorm:"column:tenant_id"`
 	ID                    string     `gorm:"column:id;primaryKey"`
@@ -169,6 +171,9 @@ type ChargeAttempt struct {
 	Currency              string     `gorm:"column:currency"`
 	CardCostCents         int64      `gorm:"column:card_cost_cents"`
 	FeeCents              int64      `gorm:"column:fee_cents"`
+	FeeBasisPoints        int        `gorm:"column:fee_basis_points"`
+	AnticipationCents     *int64     `gorm:"column:anticipation_cents"`
+	AnticipationSource    *string    `gorm:"column:anticipation_source"`
 	FeeRefundedCents      int64      `gorm:"column:fee_refunded_cents"`
 	PixExpiresAt          *time.Time `gorm:"column:pix_expires_at"`
 	InvoiceURL            *string    `gorm:"column:invoice_url"`
@@ -184,7 +189,8 @@ func (ChargeAttempt) TableName() string { return "charge_attempts" }
 // ChargeAttemptColumns reads a charge_attempts row into ChargeAttempt, never
 // the Pix code or its image: the staff side has no use for them.
 const ChargeAttemptColumns = "tenant_id, id, charge_id, provider_payment_id, provider_installment_id, method, installments, amount_cents, " +
-	"currency, card_cost_cents, fee_cents, fee_refunded_cents, pix_expires_at, invoice_url, state, refunded_cents, payment_id, created_at"
+	"currency, card_cost_cents, fee_cents, fee_basis_points, anticipation_cents, anticipation_source, fee_refunded_cents, pix_expires_at, " +
+	"invoice_url, state, refunded_cents, payment_id, created_at"
 
 // ChargeUpdate returns the columns of charges an update may change; version
 // is the new one.
@@ -206,9 +212,11 @@ func ChargeFromRecord(r charge.Record) (Charge, []ChargeAttempt) {
 		atts[i] = ChargeAttempt{
 			TenantID: c.TenantID, ID: a.ID.String(), ChargeID: c.ID, ProviderPaymentID: a.Provider.Payment, Method: string(a.Method),
 			Installments: a.Installments, AmountCents: a.Price.Amount.Cents(), Currency: c.Currency, CardCostCents: a.Price.CardCost.Cents(),
-			FeeCents: a.Price.Fee.Cents(), FeeRefundedCents: a.FeeRefunded.Cents(), PixExpiresAt: timeOrNil(a.Provider.PixExpiry),
-			State: string(a.State), RefundedCents: a.Refunded.Cents(), PaymentID: optID(a.Payment), CreatedAt: a.CreatedAt.UTC(),
+			FeeCents: a.Price.Fee.Cents(), FeeBasisPoints: a.Price.FeeRate.BasisPoints(), FeeRefundedCents: a.FeeRefunded.Cents(),
+			PixExpiresAt: timeOrNil(a.Provider.PixExpiry), State: string(a.State), RefundedCents: a.Refunded.Cents(),
+			PaymentID: optID(a.Payment), CreatedAt: a.CreatedAt.UTC(),
 		}
+		atts[i].AnticipationCents, atts[i].AnticipationSource = AnticipationColumns(a.Price)
 		if a.Provider.Installment != "" {
 			inst := a.Provider.Installment
 			atts[i].ProviderInstallmentID = &inst
@@ -219,6 +227,17 @@ func ChargeFromRecord(r charge.Record) (Charge, []ChargeAttempt) {
 		}
 	}
 	return c, atts
+}
+
+// AnticipationColumns returns the anticipation_cents and anticipation_source
+// of a price: both null when it has no estimate, as charge_attempts holds
+// them both or neither (0042).
+func AnticipationColumns(p charge.Price) (*int64, *string) {
+	if p.AnticipationSource == "" {
+		return nil, nil
+	}
+	cents, source := p.Anticipation.Cents(), string(p.AnticipationSource)
+	return &cents, &source
 }
 
 // AttemptUpsertColumns are the columns of charge_attempts a Save may change
@@ -295,11 +314,16 @@ func (a ChargeAttempt) toRecord() (charge.AttemptRecord, error) {
 	if r.Price.Total, err = money(a.AmountCents + a.CardCostCents); err != nil {
 		return r, err
 	}
-	// Every attempt so far was priced at 1% with no anticipation estimate,
-	// until charge_attempts keeps both (ADR 0048, migration 0042 with PR 4).
-	r.Price.FeeRate = charge.DefaultFeeRate
-	if r.Price.Anticipation, err = money(0); err != nil {
+	r.Price.FeeRate = charge.FeeRate(a.FeeBasisPoints)
+	var anticipation int64
+	if a.AnticipationCents != nil {
+		anticipation = *a.AnticipationCents
+	}
+	if r.Price.Anticipation, err = money(anticipation); err != nil {
 		return r, err
+	}
+	if a.AnticipationSource != nil {
+		r.Price.AnticipationSource = charge.AnticipationSource(*a.AnticipationSource)
 	}
 	if r.Refunded, err = money(a.RefundedCents); err != nil {
 		return r, err

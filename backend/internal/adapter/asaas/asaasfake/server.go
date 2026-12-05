@@ -33,12 +33,24 @@ type Options struct {
 	NoFees bool
 	// NoAnticipation makes the anticipation endpoints answer 404.
 	NoAnticipation bool
+	// AnticipationFees replaces the monthly anticipation rates GET
+	// /myAccount/fees answers; nil answers 2,49% for 1x and 2,00% for
+	// installments.
+	AnticipationFees *AnticipationFees
+	// NoAnticipationFees leaves the anticipation rates out of GET
+	// /myAccount/fees, as an account whose rates Asaas does not report, so
+	// the server prices with its own table (ADR 0048 choice F).
+	NoAnticipationFees bool
 	// IgnoreSuccessURL turns off the check that callback.successUrl is on
 	// the account's site.
 	IgnoreSuccessURL bool
 	// MinPaymentCents is the least a payment may be; zero is 500.
 	MinPaymentCents int64
 }
+
+// AnticipationFees are monthly anticipation rates in basis points (249 is
+// 2,49% ao mês), for a card in 1x and in installments.
+type AnticipationFees struct{ OneBP, InstallmentBP int }
 
 // Server is the fake. Its methods are safe for concurrent use.
 type Server struct {

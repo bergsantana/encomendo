@@ -76,8 +76,11 @@ func TestCatalogue_FlagsEveryCostColumn(t *testing.T) {
 // Melhor Envio link belongs to the owner's connection (code design section
 // 11, M5). Step 11.4's schema test applies the same exception.
 // The posting fee inside an order's frete is the store's pay, internal like a
-// cost (ADR 0040).
-var ownerOnly = map[string]bool{"shipping_connections.account_email": true, "orders.shipping_fee_cents": true}
+// cost (ADR 0040). Who pays anticipation is the owner's card setting, like
+// who pays the installments (ADR 0048 choice H).
+var ownerOnly = map[string]bool{
+	"shipping_connections.account_email": true, "orders.shipping_fee_cents": true, "payment_accounts.anticipation_payer": true,
+}
 
 // looksLikeCost is the rule step 8.5's schema test applies to every column
 // of an audited table: a cost, a price paid or a profit margin. "Margem de

@@ -24,8 +24,8 @@ const (
 		SELECT tenant_id, gen_random_uuid(), id, 'deposit', 50000, 'BRL', 'staff', now() + interval '3 days', gen_random_uuid()
 		FROM o RETURNING tenant_id, id)`
 	cteAttempt = `att AS (INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method, amount_cents,
-			currency, fee_cents)
-		SELECT tenant_id, gen_random_uuid(), id, 'pay_' || replace(gen_random_uuid()::text, '-', '_'), 'pix', 50000, 'BRL', 500
+			currency, fee_cents, fee_basis_points)
+		SELECT tenant_id, gen_random_uuid(), id, 'pay_' || replace(gen_random_uuid()::text, '-', '_'), 'pix', 50000, 'BRL', 500, 100
 		FROM ch RETURNING tenant_id, id)`
 )
 
@@ -162,7 +162,7 @@ func TestPaymentFunctions_OnlyInTheirScope(t *testing.T) {
 		"store_open_charge": {`SELECT store_open_charge($1, gen_random_uuid(), 'deposit', 100)::text`,
 			[]any{old.token}, "store page"},
 		"store_add_charge_attempt": {`SELECT store_add_charge_attempt($1, gen_random_uuid(), gen_random_uuid(), 'pay_1', NULL,
-			'pix', 1, 0, 1, NULL, NULL, NULL, NULL)::text`, []any{old.token}, "store page"},
+			'pix', 1, 0, 1, 100, NULL, NULL, NULL, NULL, NULL, NULL)::text`, []any{old.token}, "store page"},
 	}
 	for fn, call := range calls {
 		for name, scope := range scopes {
@@ -277,8 +277,9 @@ func TestAsaasWebhookEvent(t *testing.T) {
 }
 
 // TestStorePaymentSettings: the store page learns who pays the
-// installments and whether its own store's account is approved, nothing
-// else, and nothing of another store; no row without an account.
+// installments, whether its own store's account is approved, and whether
+// anticipation is on and who pays it, nothing else, and nothing of another
+// store; no row without an account.
 func TestStorePaymentSettings(t *testing.T) {
 	t.Parallel()
 	w := seed(t)
@@ -289,10 +290,16 @@ func TestStorePaymentSettings(t *testing.T) {
 		w.c.String()); err != nil {
 		t.Fatal(err)
 	}
-	for tenant, want := range map[shared.TenantID]string{w.a: "client true", w.b: "client false", w.c: ""} {
+	// Anticipation and who pays it (0042, ADR 0048 choice H).
+	if _, err := env.Seeder(t).DB().ExecContext(t.Context(), `UPDATE payment_accounts SET anticipation = true,
+		anticipation_payer = 'client' WHERE tenant_id = $1`, w.b.String()); err != nil {
+		t.Fatal(err)
+	}
+	for tenant, want := range map[shared.TenantID]string{w.a: "client true false store", w.b: "client false true client", w.c: ""} {
 		err := inScope(t, app, storeOf(tenant), func(ctx context.Context, tx *sql.Tx) error {
 			var got string
-			err := tx.QueryRowContext(ctx, `SELECT installment_cost || ' ' || approved FROM store_payment_settings()`).Scan(&got)
+			err := tx.QueryRowContext(ctx, `SELECT installment_cost || ' ' || approved || ' ' || anticipation || ' ' || anticipation_payer
+				FROM store_payment_settings()`).Scan(&got)
 			if errors.Is(err, sql.ErrNoRows) {
 				err = nil
 			}
@@ -392,12 +399,12 @@ func TestStoreCharges_TokenReachesOnlyItsOrder(t *testing.T) {
 			t.Fatalf("store_open_charge = %v (err %v), want true", opened, err)
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT store_add_charge_attempt($1, $2, $3, 'pay_080225913252', NULL, 'pix', 1,
-			0, 500, now() + interval '1 hour', '00020101021226820014br.gov.bcb.pix', 'iVBORw0KGgo=', NULL)`,
+			0, 500, 100, NULL, NULL, now() + interval '1 hour', '00020101021226820014br.gov.bcb.pix', 'iVBORw0KGgo=', NULL)`,
 			mine.token, charge, attempt).Scan(&added); err != nil || !added {
 			t.Fatalf("store_add_charge_attempt = %v (err %v), want true", added, err)
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT store_add_charge_attempt($1, $2, gen_random_uuid(), 'pay_2', NULL, 'pix', 1,
-			0, 500, NULL, NULL, NULL, NULL)`, other.token, charge).Scan(&added); err != nil || added {
+			0, 500, 100, NULL, NULL, NULL, NULL, NULL, NULL)`, other.token, charge).Scan(&added); err != nil || added {
 			t.Errorf("an attempt on A's Cobrança with another order's token = %v (err %v), want false", added, err)
 		}
 		var amount int64
@@ -499,7 +506,7 @@ func TestStoreAddChargeAttempt_OpenUnexpiredOnly(t *testing.T) {
 		}
 	}
 	const add = `SELECT store_add_charge_attempt($1, $2, gen_random_uuid(), 'pay_' || md5(random()::text), $3, $4, $5,
-		$6, 300, $7::timestamptz, $8, NULL, $9)`
+		$6, 300, 100, NULL, NULL, $7::timestamptz, $8, NULL, $9)`
 	for _, c := range []struct {
 		name   string
 		charge string
@@ -532,8 +539,8 @@ func TestStoreAddChargeAttempt_OpenUnexpiredOnly(t *testing.T) {
 	}
 
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO charge_attempts (tenant_id, id, charge_id, provider_payment_id, method,
-		amount_cents, currency, fee_cents, state) VALUES ($1, gen_random_uuid(), $2, 'pay_cancelled', 'pix', 30000, 'BRL', 300,
-		'cancelled')`, w.a.String(), open); err != nil {
+		amount_cents, currency, fee_cents, fee_basis_points, state) VALUES ($1, gen_random_uuid(), $2, 'pay_cancelled', 'pix', 30000,
+		'BRL', 300, 100, 'cancelled')`, w.a.String(), open); err != nil {
 		t.Fatal(err)
 	}
 	err := inScope(t, app, storePage(w), func(ctx context.Context, tx *sql.Tx) error {

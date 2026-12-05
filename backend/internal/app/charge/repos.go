@@ -167,11 +167,14 @@ type Note struct {
 }
 
 // StoreSettings is what the store page may know of the store's account
-// without a tracking token: whether it takes online payments and who pays
-// the installment cost.
+// without a tracking token: whether it takes online payments, who pays the
+// installment cost, and whether automatic anticipation is on and who pays
+// it (ADR 0048 choice H).
 type StoreSettings struct {
-	Approved        bool
-	InstallmentCost charge.InstallmentCost
+	Approved          bool
+	InstallmentCost   charge.InstallmentCost
+	Anticipation      bool
+	AnticipationPayer charge.AnticipationPayer
 }
 
 // cardTerms returns the card terms the store prices a card with. They

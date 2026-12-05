@@ -208,7 +208,7 @@ func (s *Server) accountFees(w http.ResponseWriter, _ *http.Request, _ *account)
 		fail(w, http.StatusNotFound, "not_found", "Recurso não encontrado.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"payment": map[string]any{
+	answer := map[string]any{"payment": map[string]any{
 		"bankSlip": map[string]any{"defaultValue": 3.49},
 		"creditCard": map[string]any{
 			"operationValue": 0.49, "oneInstallmentPercentage": 2.99, "upToSixInstallmentsPercentage": 3.49,
@@ -218,7 +218,17 @@ func (s *Server) accountFees(w http.ResponseWriter, _ *http.Request, _ *account)
 			"discountExpiration": nil, "daysToReceive": 32,
 		},
 		"pix": map[string]any{"fixedFeeValue": 0.99, "percentageFee": nil},
-	}, "anticipation": map[string]any{"creditCard": map[string]any{"detachedMonthlyFeeValue": 2.49, "installmentMonthlyFeeValue": 2}}})
+	}}
+	if !s.opts.NoAnticipationFees {
+		rates := AnticipationFees{OneBP: 249, InstallmentBP: 200}
+		if s.opts.AnticipationFees != nil {
+			rates = *s.opts.AnticipationFees
+		}
+		answer["anticipation"] = map[string]any{"creditCard": map[string]any{
+			"detachedMonthlyFeeValue": float64(rates.OneBP) / 100, "installmentMonthlyFeeValue": float64(rates.InstallmentBP) / 100,
+		}}
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (s *Server) getAnticipation(w http.ResponseWriter, _ *http.Request, acc *account) {

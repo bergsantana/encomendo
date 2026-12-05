@@ -113,6 +113,28 @@ func TestFake_KeyAtTheRootAndOptionalEndpoints(t *testing.T) {
 	}
 }
 
+// The anticipation rates of GET /myAccount/fees are the fake's to set, or
+// to leave out, so the server's table prices (ADR 0048 choice F).
+func TestFake_AnticipationFees(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		opts     asaasfake.Options
+		one, ins int
+	}{
+		"the default":      {asaasfake.Options{}, 249, 200},
+		"set":              {asaasfake.Options{AnticipationFees: &asaasfake.AnticipationFees{OneBP: 180, InstallmentBP: 451}}, 180, 451},
+		"left out":         {asaasfake.Options{NoAnticipationFees: true}, 0, 0},
+		"left out, if set": {asaasfake.Options{NoAnticipationFees: true, AnticipationFees: &asaasfake.AnticipationFees{OneBP: 1}}, 0, 0},
+	} {
+		e := newEnv(t, c.opts)
+		acc, _ := account(t, e)
+		fees, err := e.client.AccountFees(t.Context(), acc.APIKey)
+		if err != nil || fees.AnticipationOneBP != c.one || fees.AnticipationInstallmentBP != c.ins || fees.CardOneBP != 299 {
+			t.Errorf("%s: fees = %+v, %v; want anticipation %d and %d", name, fees, err, c.one, c.ins)
+		}
+	}
+}
+
 func TestFake_AuthenticatesEveryKeyApart(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, asaasfake.Options{})
