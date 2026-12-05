@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -57,7 +58,9 @@ func (s *System) ApplyPayment(ctx context.Context, tenant shared.TenantID, asaas
 }
 
 // applyRemote applies pp in one transaction, then makes the Asaas call it
-// left.
+// left. A refund that call could not make stays due, and the store's next
+// action comes within settleAfter, so the worker tries it again soon
+// rather than on the next dated step, which may be weeks away.
 func (c core) applyRemote(ctx context.Context, tenant shared.TenantID, pp ProviderPayment) (Outcome, error) {
 	var (
 		outcome Outcome
@@ -71,7 +74,13 @@ func (c core) applyRemote(ctx context.Context, tenant shared.TenantID, pp Provid
 	if err != nil {
 		return "", err
 	}
-	return outcome, c.follow(ctx, tenant, fu)
+	err = c.follow(ctx, tenant, fu)
+	if err != nil && fu.refund != nil {
+		if serr := c.schedule(ctx, tenant); serr != nil {
+			return outcome, errors.Join(err, serr)
+		}
+	}
+	return outcome, err
 }
 
 // applyInTx decides what pp means for the store's payment and saves it.
@@ -207,15 +216,11 @@ func (a *applier) paid(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	siblings, err := a.d.Repo.InvoicePayments(ctx, inv.TenantID(), inv.ID())
-	if err != nil {
-		return fmt.Errorf("read the invoice's payments: %w", err)
-	}
 	paidAt := a.pp.PaidAt
 	if paidAt.IsZero() {
 		paidAt = a.d.Clock.Now()
 	}
-	pays, err := a.p.Confirm(inv, siblings, a.pp.Method, paidAt)
+	pays, err := a.confirm(ctx, inv, paidAt)
 	if err != nil {
 		return err
 	}
@@ -236,6 +241,16 @@ func (a *applier) paid(ctx context.Context) error {
 	}
 	a.refundDue()
 	return nil
+}
+
+// confirm confirms the payment against its invoice's other payments and
+// reports whether it pays the invoice.
+func (a *applier) confirm(ctx context.Context, inv *billing.Invoice, paidAt time.Time) (bool, error) {
+	siblings, err := a.d.Repo.InvoicePayments(ctx, inv.TenantID(), inv.ID())
+	if err != nil {
+		return false, fmt.Errorf("read the invoice's payments: %w", err)
+	}
+	return a.p.Confirm(inv, siblings, a.pp.Method, paidAt)
 }
 
 func (a *applier) refundDue() {
@@ -341,7 +356,9 @@ func (c core) follow(ctx context.Context, tenant shared.TenantID, fu followUp) e
 }
 
 // refund refunds a refund_due payment in full at Asaas, then marks it
-// refunded.
+// refunded. A refusal may mean Asaas already refunded it (a lost answer, or
+// a save here that failed after it): the payment is read back and applied,
+// which records the refund; one still owed after that keeps the refusal.
 func (c core) refund(ctx context.Context, tenant shared.TenantID, p *billing.Payment) error {
 	ref := p.Asaas()
 	var err error
@@ -349,6 +366,9 @@ func (c core) refund(ctx context.Context, tenant shared.TenantID, p *billing.Pay
 		err = c.d.Provider.RefundInstallment(ctx, ref.InstallmentID)
 	} else {
 		err = c.d.Provider.RefundPayment(ctx, ref.PaymentID)
+	}
+	if errors.Is(err, ErrProviderRefused) && ref.PaymentID != "" {
+		return c.refundRefused(ctx, tenant, ref.PaymentID, fmt.Errorf("refund payment %s at Asaas: %w", p.ID(), err))
 	}
 	if err != nil {
 		return fmt.Errorf("refund payment %s at Asaas: %w", p.ID(), err)
@@ -363,6 +383,19 @@ func (c core) refund(ctx context.Context, tenant shared.TenantID, p *billing.Pay
 		}
 		return c.d.Repo.SavePayment(ctx, cur)
 	})
+}
+
+// refundRefused reads back a payment whose refund Asaas refused and
+// applies it. It returns refused when the payment is still owed its refund.
+func (c core) refundRefused(ctx context.Context, tenant shared.TenantID, asaasID string, refused error) error {
+	out, err := c.readBack(ctx, tenant, asaasID)
+	if err != nil {
+		return errors.Join(refused, err)
+	}
+	if out != OutcomeRefunded {
+		return refused
+	}
+	return nil
 }
 
 // cancelAtAsaas deletes an unpaid payment at Asaas (one already gone is
@@ -385,7 +418,8 @@ func (c core) cancelAtAsaas(ctx context.Context, tenant shared.TenantID, p *bill
 		if errors.Is(err, ErrProviderRefused) && ref.PaymentID != "" {
 			// Paid meanwhile, its webhook not applied yet: apply what Asaas
 			// says, which refunds a payment for nothing (C23).
-			return c.readBack(ctx, tenant, ref.PaymentID)
+			_, err := c.readBack(ctx, tenant, ref.PaymentID)
+			return err
 		}
 		if err != nil {
 			return fmt.Errorf("cancel payment %s at Asaas: %w", p.ID(), err)
@@ -404,13 +438,12 @@ func (c core) cancelAtAsaas(ctx context.Context, tenant shared.TenantID, p *bill
 }
 
 // readBack reads an Asaas payment and applies it.
-func (c core) readBack(ctx context.Context, tenant shared.TenantID, asaasID string) error {
+func (c core) readBack(ctx context.Context, tenant shared.TenantID, asaasID string) (Outcome, error) {
 	pp, err := c.d.Provider.GetPayment(ctx, asaasID)
 	if err != nil {
-		return fmt.Errorf("read payment %s back: %w", asaasID, err)
+		return "", fmt.Errorf("read payment %s back: %w", asaasID, err)
 	}
-	_, err = c.applyRemote(ctx, tenant, pp)
-	return err
+	return c.applyRemote(ctx, tenant, pp)
 }
 
 func (c core) deleteAtAsaas(ctx context.Context, ref billing.AsaasRef) error {
@@ -479,7 +512,8 @@ func (c core) settle(ctx context.Context, tenant shared.TenantID, p *billing.Pay
 	case billing.PaymentRefundDue:
 		return c.refund(ctx, tenant, p)
 	case billing.PaymentPending:
-		return c.readBack(ctx, tenant, p.Asaas().PaymentID)
+		_, err := c.readBack(ctx, tenant, p.Asaas().PaymentID)
+		return err
 	case billing.PaymentCreating:
 		found, err := c.d.Provider.PaymentsByReference(ctx, p.ID().String())
 		if err != nil {

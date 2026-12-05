@@ -15,10 +15,6 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// MinBillingWebhookToken is the shortest parent webhook token accepted
-// (ADR 0049 section 15).
-const MinBillingWebhookToken = 32
-
 // BillingInbox is the parent account's webhook inbox, through
 // asaas_billing_event (0046) in an empty scope
 // (adapter/postgres.BillingWebhooks): the function finds the store, so the
@@ -35,7 +31,7 @@ type BillingInbox interface {
 type BillingWebhookDeps struct {
 	Inbox BillingInbox
 	// Token is ASAAS_BILLING_WEBHOOK_TOKEN, the authToken EnsureWebhook
-	// registered: at least MinBillingWebhookToken characters.
+	// registered: at least appbilling.MinWebhookToken characters.
 	Token string
 	// Parse reads the event's id, type and customer from the body
 	// (adapter/asaas.ParseBillingEnvelope), leaving Body unset; it fails
@@ -76,7 +72,7 @@ func NewBillingWebhook(d BillingWebhookDeps) (*BillingWebhook, error) {
 	if d.Inbox == nil || d.Parse == nil || d.Limiter == nil || d.Log == nil || d.Pseudonyms.IsZero() {
 		return nil, errors.New("handler: the billing webhook needs an inbox, a parser, a limiter, pseudonyms and a logger")
 	}
-	if len(d.Token) < MinBillingWebhookToken {
+	if len(d.Token) < appbilling.MinWebhookToken {
 		return nil, errors.New("handler: the billing webhook token needs at least 32 characters")
 	}
 	return &BillingWebhook{d: d, token: sha256.Sum256([]byte(d.Token))}, nil

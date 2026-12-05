@@ -130,14 +130,11 @@ func billingStatusFor(raw string, deleted bool, chargebackStatus string, hasChar
 //
 // Assumed: GET /webhooks and POST /webhooks work with the parent key as
 // they do in POST /accounts' webhooks array, a webhook is listed with its
-// url, and authToken is 32 to 255 characters. EnsureWebhook registers one
-// when none has the URL and leaves an existing one alone, even with other
-// events or another token: changing those is a manual step on Asaas's
-// panel.
-const (
-	billingWebhookName = "Encomendo assinaturas"
-	minWebhookToken    = 32
-)
+// url, and authToken is 32 (appbilling.MinWebhookToken) to 255 characters.
+// EnsureWebhook registers one when none has the URL and leaves an existing
+// one alone, even with other events or another token: changing those is a
+// manual step on Asaas's panel.
+const billingWebhookName = "Encomendo assinaturas"
 
 // BillingEvents are the webhook events the billing worker reads a payment
 // back for: a payment of the parent account made, confirmed, received,

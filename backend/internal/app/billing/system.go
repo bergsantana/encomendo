@@ -10,9 +10,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// settleWindow is how long after it was made an unsettled payment keeps the
+// settleWindow is how long after it was made a pending payment keeps the
 // worker coming back every settleAfter: the safety net for a lost webhook.
 // An older one is still read back on every Advance the store's dates bring.
+// A refund owed and a creating row have no such limit (owesSettling).
 const settleWindow = 48 * time.Hour
 
 // CreateSubscription gives the store its one subscription row, as
@@ -126,8 +127,9 @@ func (s *System) startTrial(ctx context.Context, st *state, ch *changes, run *Ad
 }
 
 // schedule writes the store's next action: the subscription's next dated
-// step, or sooner, settleAfter from now, while a payment made in the last
-// settleWindow is still unsettled.
+// step (a trial not started yet: its first day), or sooner, settleAfter
+// from now, while a payment is unsettled: a refund owed or a creating row
+// whatever its age, a pending payment for settleWindow after it was made.
 func (c core) schedule(ctx context.Context, tenant shared.TenantID) error {
 	return c.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		st, err := c.load(ctx, tenant)
@@ -135,13 +137,16 @@ func (c core) schedule(ctx context.Context, tenant shared.TenantID) error {
 			return err
 		}
 		now := c.d.Clock.Now()
-		next := st.sub.NextActionAt(st.invoices)
+		next, err := c.dated(ctx, st)
+		if err != nil {
+			return err
+		}
 		open, err := c.d.Repo.Unsettled(ctx, tenant, now.Add(time.Nanosecond), 0)
 		if err != nil {
 			return fmt.Errorf("read the unsettled payments: %w", err)
 		}
 		for _, p := range open {
-			if now.Sub(p.CreatedAt()) > settleWindow {
+			if !owesSettling(p, now) {
 				continue
 			}
 			if soon := now.Add(settleAfter); next.IsZero() || soon.Before(next) {
@@ -151,6 +156,34 @@ func (c core) schedule(ctx context.Context, tenant shared.TenantID) error {
 		}
 		return c.d.Repo.ScheduleNext(ctx, tenant, next)
 	})
+}
+
+// dated is the subscription's next dated step. A trial not started has
+// none in the domain; it is due on the day it starts, the later of the
+// store's creation and billing's live date, so the worker's list leaves
+// the store out until then instead of reading it every round.
+func (c core) dated(ctx context.Context, st *state) (time.Time, error) {
+	next := st.sub.NextActionAt(st.invoices)
+	if st.sub.State() != billing.StateTrialing || !st.sub.TrialEndsOn().IsZero() || c.d.LiveSince.IsZero() {
+		return next, nil
+	}
+	created, err := c.d.Repo.StoreCreatedAt(ctx, st.sub.TenantID())
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read when the store was made: %w", err)
+	}
+	return billing.StartOf(shared.Latest(billing.Today(created), c.d.LiveSince)), nil
+}
+
+// owesSettling reports whether p keeps the worker coming every
+// settleAfter: a refund owed (C23) and a creating row always, since only
+// the worker finishes them; a pending payment while it is recent, since
+// its webhook may be lost, and older ones on the store's dated steps.
+func owesSettling(p *billing.Payment, now time.Time) bool {
+	switch p.State() {
+	case billing.PaymentRefundDue, billing.PaymentCreating:
+		return true
+	}
+	return now.Sub(p.CreatedAt()) <= settleWindow
 }
 
 // EnsureWebhook registers the parent account's webhook, for the worker at

@@ -197,7 +197,7 @@ func TestNewBillingWebhook_RefusesMissingDependenciesAndShortTokens(t *testing.T
 		"limiter":     func(d *handler.BillingWebhookDeps) { d.Limiter = nil },
 		"pseudonyms":  func(d *handler.BillingWebhookDeps) { d.Pseudonyms = ratelimit.Pseudonyms{} },
 		"log":         func(d *handler.BillingWebhookDeps) { d.Log = nil },
-		"short token": func(d *handler.BillingWebhookDeps) { d.Token = strings.Repeat("t", handler.MinBillingWebhookToken-1) },
+		"short token": func(d *handler.BillingWebhookDeps) { d.Token = strings.Repeat("t", appbilling.MinWebhookToken-1) },
 	} {
 		d := full
 		mut(&d)

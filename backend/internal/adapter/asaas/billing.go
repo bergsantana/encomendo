@@ -408,8 +408,8 @@ type webhookDTO struct {
 // EnsureWebhook registers the parent's webhook at in.URL, with the token and
 // the events billing needs, unless a webhook with that URL is already there.
 func (b *Billing) EnsureWebhook(ctx context.Context, in appbilling.WebhookInput) error {
-	if len(b.token.Reveal()) < minWebhookToken {
-		return fmt.Errorf("asaas billing: the webhook token must have at least %d characters", minWebhookToken)
+	if len(b.token.Reveal()) < appbilling.MinWebhookToken {
+		return fmt.Errorf("asaas billing: the webhook token must have at least %d characters", appbilling.MinWebhookToken)
 	}
 	if in.URL == "" {
 		return errors.New("asaas billing: the webhook needs a URL")

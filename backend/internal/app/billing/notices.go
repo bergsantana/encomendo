@@ -125,11 +125,18 @@ func adminOrigin(s string) (string, error) {
 	return u.Scheme + "://" + u.Host, nil
 }
 
-// message is one e-mail's text, before its recipients.
-type message struct{ subject, body string }
+// message is one e-mail's text, before its recipients, and the day its
+// key is about when the key leaves the day to the rows the composer read.
+type message struct {
+	subject, body string
+	on            shared.CivilDate
+}
 
 // noticeKey says which billing_notices row an e-mail is; the zero key is
-// an e-mail Remind already recorded.
+// an e-mail Remind already recorded. A key with a kind and no day takes the
+// composer's message.on: a day read from the invoice or payment the e-mail
+// is about, never today's, so a relay retry on another day is the same
+// row.
 type noticeKey struct {
 	kind NoticeKind
 	day  shared.CivilDate
@@ -156,16 +163,19 @@ func (n *Notices) deliver(ctx context.Context, key noticeKey, write composer) er
 		owed     bool
 	)
 	err = n.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		if key.kind != "" {
-			sent, err := n.d.Repo.NoticeSent(ctx, tenant, key.kind, key.day)
-			if err != nil || sent {
-				return err
-			}
+		if sent, err := n.sent(ctx, tenant, key); err != nil || sent {
+			return err
 		}
 		if audience, err = n.d.Audience.OwnerAudience(ctx); err != nil {
 			return fmt.Errorf("the Donos of the store: %w", err)
 		}
 		msg, owed, err = write(ctx, tenant, oneLine(audience.StoreName))
+		if err != nil || !owed || key.kind == "" || !key.day.IsZero() {
+			return err
+		}
+		key.day = msg.on
+		sent, err := n.sent(ctx, tenant, key)
+		owed = !sent
 		return err
 	})
 	if err != nil || !owed {
@@ -181,6 +191,15 @@ func (n *Notices) deliver(ctx context.Context, key noticeKey, write composer) er
 		_, err := n.d.Repo.RecordNotice(ctx, tenant, n.d.IDs.NewID(), key.kind, key.day)
 		return err
 	})
+}
+
+// sent reports whether the e-mail of key was recorded; a key with no kind
+// or no day yet is not.
+func (n *Notices) sent(ctx context.Context, tenant shared.TenantID, key noticeKey) (bool, error) {
+	if key.kind == "" || key.day.IsZero() {
+		return false, nil
+	}
+	return n.d.Repo.NoticeSent(ctx, tenant, key.kind, key.day)
 }
 
 func (n *Notices) send(ctx context.Context, to []identity.Email, m message) error {
@@ -242,11 +261,11 @@ func (n *Notices) InvoiceIssued(ctx context.Context, e billing.InvoiceIssued) er
 }
 
 // InvoicePaid e-mails "Pagamento recebido" when a payment paid an invoice
-// (billing.invoice_paid), also when it reactivated the store. An invoice
-// taken back since (a chargeback) is owed nothing.
+// (billing.invoice_paid), also when it reactivated the store, once per
+// invoice and day it was paid: an invoice paid again after a chargeback is
+// thanked again. An invoice taken back since is owed nothing.
 func (n *Notices) InvoicePaid(ctx context.Context, e billing.InvoicePaid) error {
-	today := billing.Today(n.d.Clock.Now())
-	return n.deliver(ctx, noticeKey{NoticeInvoicePaid.about(e.InvoiceID), today}, func(ctx context.Context, tenant shared.TenantID, store string) (message, bool, error) {
+	return n.deliver(ctx, noticeKey{kind: NoticeInvoicePaid.about(e.InvoiceID)}, func(ctx context.Context, tenant shared.TenantID, store string) (message, bool, error) {
 		inv, err := n.invoice(ctx, tenant, e.InvoiceID)
 		if err != nil || inv == nil || inv.State() != billing.InvoiceStatePaid {
 			return message{}, false, err
@@ -255,16 +274,19 @@ func (n *Notices) InvoicePaid(ctx context.Context, e billing.InvoicePaid) error 
 		if err != nil {
 			return message{}, false, err
 		}
-		return n.invoicePaidText(store, inv, sub.State()), true, nil
+		m := n.invoicePaidText(store, inv, sub.State())
+		m.on = billing.Today(inv.PaidAt())
+		return m, true, nil
 	})
 }
 
 // PaymentRefunded e-mails "Recebemos um pagamento a mais; devolvemos R$ …"
 // for a payment that paid nothing and is refunded (billing.payment_refund_due,
-// C23): its whole amount, the card's surcharge included.
+// C23): its whole amount, the card's surcharge included. A payment is
+// refunded once, so its e-mail is keyed on the payment alone (the day it
+// was made).
 func (n *Notices) PaymentRefunded(ctx context.Context, e PaymentRefundDue) error {
-	today := billing.Today(n.d.Clock.Now())
-	return n.deliver(ctx, noticeKey{NoticeRefund.about(e.Payment), today}, func(ctx context.Context, tenant shared.TenantID, store string) (message, bool, error) {
+	return n.deliver(ctx, noticeKey{kind: NoticeRefund.about(e.Payment)}, func(ctx context.Context, tenant shared.TenantID, store string) (message, bool, error) {
 		p, err := n.d.Repo.Payment(ctx, tenant, e.Payment)
 		if errors.Is(err, ErrPaymentNotFound) {
 			return message{}, false, nil
@@ -272,7 +294,9 @@ func (n *Notices) PaymentRefunded(ctx context.Context, e PaymentRefundDue) error
 		if err != nil {
 			return message{}, false, fmt.Errorf("read payment %s: %w", e.Payment, err)
 		}
-		return refundText(store, p.Total(), n.planURL()), true, nil
+		m := refundText(store, p.Total(), n.planURL())
+		m.on = billing.Today(p.CreatedAt())
+		return m, true, nil
 	})
 }
 

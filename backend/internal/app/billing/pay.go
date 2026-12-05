@@ -19,8 +19,8 @@ import (
 // Asaas's externalReference, Asaas is called with no transaction open, and
 // its answer is recorded in the store's system scope (0045: only the system
 // updates a payment); the worker settles a creating row a crash left, by
-// that reference. A retry with the same Idempotency-Key answers the same
-// payment.
+// that reference, and is asked, in that scope too, to look within 15
+// minutes. A retry with the same Idempotency-Key answers the same payment.
 //
 // It returns ErrIdempotencyKeyRequired, a ValidationError on "mode",
 // ErrInvoiceNotFound, billing.ErrDetailsRequired before the Dados de
@@ -43,6 +43,9 @@ func (s *Service) Pay(ctx context.Context, in PayRequest) (PayView, error) {
 	prep, err := s.preparePay(ctx, tenant, in, spec)
 	if err != nil || prep.ready {
 		return payView(prep.payment), err
+	}
+	if err := s.askWorker(ctx, tenant); err != nil {
+		return PayView{}, err
 	}
 	ref, err := s.createAtAsaas(ctx, prep)
 	if errors.Is(err, ErrProviderRefused) {
@@ -131,7 +134,7 @@ func (s *Service) replayPay(ctx context.Context, tenant shared.TenantID, in PayR
 
 // newPayment prices a payment for the invoice now, reuses one still
 // pending at Asaas with the same source, installments and total, or
-// inserts it as creating and asks the worker to look in 15 minutes.
+// inserts it as creating.
 func (s *Service) newPayment(ctx context.Context, st *state, in PayRequest, spec billing.PaymentSpec, prep *payPrep) error {
 	inv, err := s.d.Repo.Invoice(ctx, st.sub.TenantID(), in.Invoice)
 	if err != nil {
@@ -155,9 +158,6 @@ func (s *Service) newPayment(ctx context.Context, st *state, in PayRequest, spec
 	}
 	if err := s.d.Repo.InsertPayment(ctx, candidate); err != nil {
 		return fmt.Errorf("save the payment: %w", err)
-	}
-	if err := s.d.Repo.ScheduleNext(ctx, inv.TenantID(), spec.Now.Add(settleAfter)); err != nil {
-		return fmt.Errorf("ask the worker to settle the payment: %w", err)
 	}
 	prep.payment = candidate
 	return s.d.Idempotency.Remember(ctx, in.Key, candidate.ID().String(), idempotencyTTL)
@@ -185,6 +185,22 @@ func (s *Service) createAtAsaas(ctx context.Context, prep payPrep) (billing.Asaa
 		return billing.AsaasRef{}, fmt.Errorf("create the payment at Asaas: %w", err)
 	}
 	return refOf(pp), nil
+}
+
+// askWorker brings the store's next action within settleAfter, in the
+// store's system scope, so the worker settles the payment being made when
+// its webhook is lost or Pay stops halfway. A staff scope could only move
+// a next action earlier and never set one from none (0045), and a
+// suspended or cancelled subscription has none.
+func (s *Service) askWorker(ctx context.Context, tenant shared.TenantID) error {
+	sctx, err := asSystem(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	if err := s.schedule(sctx, tenant); err != nil {
+		return fmt.Errorf("ask the worker to settle the payment: %w", err)
+	}
+	return nil
 }
 
 // markCreated records Asaas's answer in the store's system scope. A payment

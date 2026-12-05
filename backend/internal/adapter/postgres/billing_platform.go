@@ -15,9 +15,10 @@ import (
 // the stores the platform suspended (ADR 0022).
 
 // WithBillingDue returns, in id order, the stores whose subscription has a
-// step due by now (its next action passed) or whose trial has not started
-// (trialing with no next action, which Advance starts once billing is
-// live).
+// step due by now (its next action passed) or that Advance never looked at
+// (trialing with no next action). Advance gives a trial that cannot start
+// yet the day it starts as its next action, so a store made before
+// BILLING_LIVE_SINCE is not listed every round until then.
 func (p *PlatformStores) WithBillingDue(ctx context.Context, now time.Time) ([]shared.TenantID, error) {
 	var ids []string
 	err := p.db.gorm.WithContext(ctx).Raw(`SELECT s.tenant_id

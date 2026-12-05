@@ -44,12 +44,11 @@ func (p *PlanFeatures) Includes(ctx context.Context, tenant shared.TenantID, f b
 	return in, nil
 }
 
-// BillingOff is the plan of a process that does not wire billing: every
-// feature is included, for staff, the system and the store page alike, as
-// ADR 0049 C16 says of BILLING_ENABLED off. cmd/api and cmd/worker use it
-// until the billing wiring (docs/plans/plans-and-billing.md, PR 8) gives
-// them PlanFeatures and the store_plan() reader of 0046; BILLING_ENABLED
-// must not be turned on while it is wired.
+// BillingOff is the plan while BILLING_ENABLED is off: every feature is
+// included, for staff, the system and the store page alike (ADR 0049 C16).
+// cmd/api and cmd/worker wire it in place of PlanFeatures and the
+// store_plan() reader of 0046 only when billing is off; with billing on
+// they wire those, so a store's plan gates its features.
 type BillingOff struct{}
 
 var (

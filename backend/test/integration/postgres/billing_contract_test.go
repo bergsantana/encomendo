@@ -83,6 +83,12 @@ type billingWorld struct {
 
 func newBillingWorld(t *testing.T) *billingWorld {
 	t.Helper()
+	return newBillingWorldLive(t, billing.Today(time.Now()).AddDays(-60))
+}
+
+// newBillingWorldLive is newBillingWorld with billing live since liveSince.
+func newBillingWorldLive(t *testing.T, liveSince shared.CivilDate) *billingWorld {
+	t.Helper()
 	w := &billingWorld{orderWorld: newOrderWorld(t), asaas: fake.NewProvider().WithPrefix(orderedID().String() + "_")}
 	rates, err := charge.NewRates([]charge.RateBand{{UpTo: 1, BasisPoints: 299}, {UpTo: 6, BasisPoints: 349}, {UpTo: 12, BasisPoints: 399}}, 49)
 	if err != nil {
@@ -92,7 +98,7 @@ func newBillingWorld(t *testing.T) *billingWorld {
 		Repo: postgres.NewBillingRepo(), Provider: w.asaas, Idempotency: postgres.NewIdempotency(), Tx: w.tx,
 		Clock: system.NewClock(), IDs: system.NewIDs(), Events: postgres.NewOutbox(), FallbackRates: rates, Enabled: true,
 		Inbox: postgres.NewBillingInbox(), Parse: func([]byte) (appbilling.WebhookEvent, error) { return appbilling.WebhookEvent{}, nil },
-		LiveSince: billing.Today(time.Now()).AddDays(-60),
+		LiveSince: liveSince,
 	}
 	if w.svc, err = appbilling.NewService(d); err != nil {
 		t.Fatal(err)
@@ -311,6 +317,39 @@ func TestPlatformStores_BillingLists(t *testing.T) {
 	events, err := stores.WithDueBillingEvents(t.Context(), now)
 	if err != nil || !slices.Contains(events, later) || slices.Contains(events, due) {
 		t.Errorf("WithDueBillingEvents = %v, %v; want %s and not %s", events, err, later, due)
+	}
+}
+
+// A trial that cannot start yet, billing going live later, is scheduled
+// by Advance, as the system, for its first day: the worker's list leaves
+// the store out until then instead of reading it every round.
+func TestPlatformStores_ATrialNotDueIsListedOnItsDay(t *testing.T) {
+	live := billing.Today(time.Now()).AddDays(10)
+	w := newBillingWorldLive(t, live)
+	if err := w.sys.CreateSubscription(w.systemCtx(t), w.store.Tenant); err != nil {
+		t.Fatal(err)
+	}
+	stores := postgres.NewPlatformStores(openPlatform(t))
+	listed := func(at time.Time) bool {
+		t.Helper()
+		got, err := stores.WithBillingDue(t.Context(), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(got, w.store.Tenant)
+	}
+	if !listed(time.Now()) {
+		t.Fatal("a trial never looked at is not listed")
+	}
+	run, err := w.sys.Advance(w.systemCtx(t), w.store.Tenant)
+	if err != nil || len(run.Steps) != 0 {
+		t.Fatalf("advance before the live day: %+v, %v", run, err)
+	}
+	if listed(time.Now()) {
+		t.Error("a trial not due is listed every round")
+	}
+	if !listed(billing.StartOf(live).Add(time.Minute)) {
+		t.Error("the trial is not listed on its first day")
 	}
 }
 

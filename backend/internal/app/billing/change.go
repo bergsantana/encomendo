@@ -15,7 +15,9 @@ import (
 // document goes to Asaas and is kept masked only. Asaas is called with no
 // transaction open, between a read and the write (the ADR 0039 rule); a
 // retry with the same Idempotency-Key answers the view without calling
-// Asaas again.
+// Asaas again. A customer Asaas made whose id the save then lost is made
+// again by the retry, an unused one left at Asaas: a known gap until the
+// port can find a customer by its reference (ADR 0049 section 10).
 //
 // It returns ErrIdempotencyKeyRequired, billing.ParseDetails's
 // ValidationError, a ValidationError on "acceptedTerms" when the terms were

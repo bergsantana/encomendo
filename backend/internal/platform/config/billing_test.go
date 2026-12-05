@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	appbilling "github.com/bergsantana/encomendo/backend/internal/app/billing"
 )
 
 // billingEnv is a local stack with billing on against the dev fake, with
@@ -29,7 +31,7 @@ func billingProd(mutate func(map[string]string)) map[string]string {
 		}
 	}
 	e["ASAAS_BASE_URL"], e["ASAAS_WEBHOOK_BASE_URL"] = "https://api.asaas.com/v3", "https://api.encomendo.com.br"
-	e["ASAAS_BILLING_WEBHOOK_TOKEN"] = strings.Repeat("p", MinBillingWebhookToken)
+	e["ASAAS_BILLING_WEBHOOK_TOKEN"] = strings.Repeat("p", appbilling.MinWebhookToken)
 	mutate(e)
 	return e
 }

@@ -170,7 +170,7 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 		t.Fatal(err)
 	}
 	billingWebhook, err := handler.NewBillingWebhook(handler.BillingWebhookDeps{
-		Inbox: noBillingInbox{}, Token: strings.Repeat("t", handler.MinBillingWebhookToken),
+		Inbox: noBillingInbox{}, Token: strings.Repeat("t", appbilling.MinWebhookToken),
 		Parse: func([]byte) (appbilling.WebhookDelivery, error) {
 			return appbilling.WebhookDelivery{}, errors.New("no event")
 		},

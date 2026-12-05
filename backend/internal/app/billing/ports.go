@@ -342,4 +342,10 @@ const (
 	MaxWebhookEventID = 200
 	// MaxWebhookEventType is the longest event name stored.
 	MaxWebhookEventType = 100
+	// MinWebhookToken is the shortest parent webhook token
+	// (ASAAS_BILLING_WEBHOOK_TOKEN) accepted: config refuses a shorter one
+	// at start, the webhook handler refuses to be built with one, and the
+	// Asaas adapter refuses to register one (Asaas takes 32 to 255
+	// characters; ADR 0049 sections 10 and 15).
+	MinWebhookToken = 32
 )
