@@ -77,21 +77,23 @@ const change = computed(() => props.changed?.change ?? null)
 .change {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 420px;
-  padding: 12px;
+  gap: var(--enc-space-3);
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
 }
 h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--enc-text-section, 19px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
 }
 dl {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--enc-space-2);
   margin: 0;
 }
 dl div {
@@ -109,7 +111,7 @@ dd {
 
 @media (max-width: 640px) {
   .change {
-    max-width: none;
+    padding: 13px 14px;
   }
 }
 </style>

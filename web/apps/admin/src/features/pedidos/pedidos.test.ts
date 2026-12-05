@@ -322,10 +322,10 @@ describe('the tabs', () => {
 })
 
 describe('the order list', () => {
-  it('lists number, customer, status, items ready, delivery and total', async () => {
+  it('lists number, customer, status, delivery, items ready and total', async () => {
     const { wrapper } = await openPedidos()
 
-    expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual(['Pedido', 'Cliente', 'Status', 'Itens prontos', 'Entrega prevista', 'Total'])
+    expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual(['Pedido', 'Cliente', 'Status', 'Entrega prevista', 'Itens prontos', 'Total'])
     const first = plain(wrapper.findAll('tbody tr')[0]?.text() ?? '')
     expect(first).toContain('P-0231')
     expect(first).toContain('João Pereira')
@@ -507,6 +507,40 @@ describe('"Novo pedido"', () => {
   })
 })
 
+describe('the sheet', () => {
+  it('holds the tabs, the chips and the table, below the toolbar, which stays on the ground', async () => {
+    const { wrapper } = await openPedidos()
+
+    const sheet = wrapper.get('.sheet')
+    expect(sheet.find('[role=tablist]').exists()).toBe(true)
+    expect(sheet.find('table').exists()).toBe(true)
+    expect(sheet.find('[role=search]').exists()).toBe(false)
+    expect(wrapper.get('[role=search]').element.compareDocumentPosition(sheet.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps the delay warning beside the status of each order, as a word and not only a colour', async () => {
+    const { wrapper } = await openPedidos()
+
+    const rows = wrapper.findAll('tbody tr').map((row) => plain(row.get('td[data-label="Status"]').text()))
+    expect(rows).toEqual(['Aguardando sinal', 'Comprando peçasAtrasada', 'Em montagemPode atrasar', 'Separado'])
+  })
+
+  it('scrolls the tab row to the open tab, so the active filter is never off the edge of a phone', async () => {
+    const left = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(500)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+    try {
+      const { wrapper } = await openPedidos()
+      await flushPromises()
+
+      expect((wrapper.get('[role=tablist]').element as HTMLElement).scrollLeft).toBe(400)
+    } finally {
+      vi.restoreAllMocks()
+      left.mockRestore()
+    }
+  })
+})
+
 describe('the phone layout', () => {
   // The layout itself is CSS (the Playwright phone project checks 390 px); these are the structures it relies on.
   it('turns the list into cards: labelled cells, the number as the card title', async () => {
@@ -516,8 +550,8 @@ describe('the phone layout', () => {
     expect(wrapper.findAll('tbody tr')[0]?.findAll('td').map((cell) => cell.attributes('data-label'))).toEqual([
       'Cliente',
       'Status',
-      'Itens prontos',
       'Entrega prevista',
+      'Itens prontos',
       'Total',
     ])
     expect(wrapper.findAll('tbody tr')[0]?.find('th a').text()).toBe('P-0231')
@@ -532,7 +566,7 @@ describe('the phone layout', () => {
     const kindOf = (label: string) => row?.get(`td[data-label="${label}"]`).classes()
     expect(kindOf('Status')).toContain('enc-cards__aside')
     expect(kindOf('Cliente')).toContain('enc-cards__line')
-    for (const label of ['Itens prontos', 'Entrega prevista', 'Total']) expect(kindOf(label)).toContain('enc-cards__meta')
+    for (const label of ['Entrega prevista', 'Itens prontos', 'Total']) expect(kindOf(label)).toContain('enc-cards__meta')
   })
 
   it('puts the two filter checkboxes in one wrapper, so the phone lays them on one row', async () => {

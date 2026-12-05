@@ -105,7 +105,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: min(320px, 100%);
+  width: min(360px, 100%);
 }
 .search label {
   font-weight: 600;

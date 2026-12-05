@@ -79,7 +79,7 @@ defineProps<{
           O frete não entra no sinal.
         </dd>
       </div>
-      <div>
+      <div class="promise">
         <dt>Entrega prevista</dt>
         <!-- With no sinal due the order is confirmed when it is made, so the date counts from today and has no "depois do sinal". -->
         <dd
@@ -118,12 +118,12 @@ defineProps<{
 </template>
 
 <style scoped>
+/* "Resumo" is the sheet that follows the form on the right: it stays readable while the fields change (admin v2). */
 .summary {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 420px;
-  padding: 12px;
+  gap: var(--enc-space-3);
+  padding: 19px 21px;
   border: 1px solid var(--enc-hairline);
   border-radius: var(--enc-radius-card);
   background: var(--enc-surface);
@@ -133,19 +133,22 @@ p {
   margin: 0;
 }
 h2 {
-  font-size: 15px;
+  font-size: var(--enc-text-section, 19px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
 }
 dl {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--enc-space-2);
   margin: 0;
 }
 dl div {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 dt {
   color: var(--enc-ink-secondary);
@@ -154,8 +157,22 @@ dd {
   margin: 0;
 }
 .total {
-  padding-top: 4px;
+  align-items: baseline;
+  padding-top: var(--enc-space-3);
   border-top: 1px solid var(--enc-hairline);
+}
+.total dd {
+  font-size: var(--enc-text-stat, 28px);
+  line-height: 1.15;
+}
+/* The promised date is the one fact the order is judged by, so it gets its own tinted block, the way the order screen sets it. */
+.promise {
+  padding: var(--enc-space-3);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface-tint);
+}
+.promise dd {
+  font-size: 16px;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -170,7 +187,7 @@ dd {
 
 @media (max-width: 640px) {
   .summary {
-    max-width: none;
+    padding: 13px 14px;
   }
 }
 </style>

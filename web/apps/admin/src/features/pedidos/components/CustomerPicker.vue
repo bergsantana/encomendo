@@ -9,7 +9,7 @@
  * (ADR 0042). On a change the customer is fixed and only shown.
  */
 import type { CustomerSummary } from '@encomendo/api'
-import { BaseButton, BaseInput, type DocumentDraft, DocumentField, emptyDocument } from '@encomendo/ui'
+import { BaseButton, BaseInput, type DocumentDraft, DocumentField, emptyDocument, PageSection } from '@encomendo/ui'
 import { onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 
 import { formatWhatsapp } from '../../../phone'
@@ -93,14 +93,11 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <section
+  <PageSection
     class="picker"
-    aria-labelledby="customer-heading"
+    title="Cliente"
+    surface
   >
-    <h2 id="customer-heading">
-      Cliente
-    </h2>
-
     <template v-if="chosen !== null">
       <div class="chosen">
         <p>
@@ -230,21 +227,12 @@ onBeforeUnmount(() => clearTimeout(timer))
         </BaseButton>
       </div>
     </template>
-  </section>
+  </PageSection>
 </template>
 
 <style scoped>
-.picker {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-h2,
 p {
   margin: 0;
-}
-h2 {
-  font-size: 15px;
 }
 .chosen {
   display: flex;

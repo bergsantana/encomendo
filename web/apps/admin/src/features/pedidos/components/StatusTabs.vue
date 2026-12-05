@@ -5,7 +5,7 @@
  * in the Tab order and the arrow keys, Home and End move between them,
  * selecting the one they land on. The view renders the one panel.
  */
-import { nextTick, useTemplateRef } from 'vue'
+import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
 
 import { type OrderTab, tabElementId } from '../store'
 
@@ -31,6 +31,24 @@ function targetFor(key: string, index: number): number | null {
   if (key === 'End') return count - 1
   return null
 }
+
+/**
+ * showSelected scrolls the row so the open tab is in view: on a phone the row
+ * scrolls sideways, and the active filter must never hide off its edge. It
+ * moves only the row, never the page.
+ */
+function showSelected(): void {
+  const row = list.value
+  const open = row?.querySelector('[aria-selected="true"]')
+  if (!(row instanceof HTMLElement) || !(open instanceof HTMLElement)) return
+  row.scrollLeft = Math.max(0, open.offsetLeft - (row.clientWidth - open.offsetWidth) / 2)
+}
+
+onMounted(showSelected)
+watch([selected, () => props.tabs.length], async () => {
+  await nextTick()
+  showSelected()
+})
 
 async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
   const target = targetFor(event.key, index)
@@ -70,6 +88,7 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
 
 <style scoped>
 .tabs {
+  position: relative;
   display: flex;
   gap: 4px;
   width: 100%;
@@ -89,6 +108,12 @@ async function onKeydown(event: KeyboardEvent, index: number): Promise<void> {
 .tabs [role='tab'][aria-selected='true'] {
   box-shadow: inset 0 -3px 0 var(--enc-accent);
   font-weight: 600;
+}
+/* On the sheet the first tab's word lines up with the table's first column. */
+@media (min-width: 641px) {
+  .tabs [role='tab']:first-child {
+    padding-left: 0;
+  }
 }
 
 /* Phone: tall tabs that scroll sideways inside their row, so the page itself never does. */

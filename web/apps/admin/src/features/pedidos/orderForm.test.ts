@@ -149,20 +149,32 @@ describe('the route', () => {
     expect(wrapper.findAll('form button').map((b) => b.text())).toEqual(expect.arrayContaining(['Adicionar kit', 'Adicionar item', 'Salvar rascunho', 'Salvar e enviar ao cliente', 'Cancelar']))
   })
 
-  it('keeps "Resumo" after the fields and before the buttons, as the right column of the wide layout', async () => {
+  it('keeps "Resumo" after the groups and before the buttons, as the sticky right column of the wide layout', async () => {
     serve()
 
     const { wrapper } = await openForm()
 
-    // The wide layout puts it in a sticky right column with CSS; the DOM order (the keyboard and screen-reader order) does not move.
+    // The wide layout puts the review in a sticky right column with CSS; the DOM order (the keyboard and screen-reader order) does not move.
     const form = wrapper.get('form').element
     const children = Array.from(form.children)
-    const summary = wrapper.get('form > .summary').element
-    expect(summary.classList.contains('form-summary')).toBe(true)
-    const fields = wrapper.get('form .lines').element
-    const actions = wrapper.get('form .actions').element
-    expect(children.indexOf(fields)).toBeLessThan(children.indexOf(summary))
-    expect(children.indexOf(summary)).toBeLessThan(children.indexOf(actions))
+    const groups = wrapper.get('form > .form__groups').element
+    const review = wrapper.get('form > .form__review').element
+    expect(children.indexOf(groups)).toBeLessThan(children.indexOf(review))
+    const inReview = Array.from(review.children)
+    expect(inReview.indexOf(wrapper.get('.form__review .summary').element)).toBeLessThan(inReview.indexOf(wrapper.get('.form__review .actions').element))
+    expect(groups.querySelector('.summary')).toBeNull()
+  })
+
+  it('puts the form in one sheet per group: customer, items, delivery or pickup, and terms', async () => {
+    serve()
+
+    const { wrapper } = await openForm()
+
+    const groups = wrapper.get('.form__groups')
+    expect(groups.get('.picker').classes()).toContain('enc-section--surface')
+    expect(groups.get('.lines').classes()).toContain('enc-section--surface')
+    // "Valores" is only for roles that manage orders, so the owner of the fixture sees both fieldsets as sheets.
+    expect(groups.findAll('fieldset.sheet').map((sheet) => sheet.get('legend').text())).toEqual(['Entrega', 'Valores'])
   })
 })
 
@@ -1159,14 +1171,14 @@ describe('saving', () => {
     expect(wrapper.text()).not.toContain('Pedido P-0231 criado.')
   })
 
-  it('shows a refusal the form has no place for above the form', async () => {
+  it('shows a refusal the form has no place for beside the buttons, in the review column', async () => {
     const calls = serve({ createdAnswer: () => orderProblem('invalid') })
     const { wrapper } = await filledForm(calls)
 
     await button(wrapper, 'Salvar rascunho').trigger('click')
     await flushPromises()
 
-    expect(wrapper.get('.alert').text()).toBe('Confira os campos destacados.')
+    expect(wrapper.get('.form__review .alert').text()).toBe('Confira os campos destacados.')
   })
 
   it('stops a second press while saving', async () => {
@@ -1263,11 +1275,11 @@ describe('the phone layout', () => {
     expect(wrapper.text()).not.toContain('O cliente aprovou a mudança')
   })
 
-  it('keeps every action of the form in a wrapping row', async () => {
+  it('keeps every action of the form in one column, the main action first', async () => {
     serve()
     const { wrapper } = await openForm()
 
-    expect(wrapper.get('.actions').findAll('button').map((b) => b.text())).toEqual(['Salvar rascunho', 'Salvar e enviar ao cliente', 'Cancelar'])
+    expect(wrapper.get('.actions').findAll('button').map((b) => b.text())).toEqual(['Salvar e enviar ao cliente', 'Salvar rascunho', 'Cancelar'])
   })
 })
 

@@ -470,13 +470,13 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 ### Pedidos
 
 - Title "Pedidos". Tabs: "Ativos", then one per status of the store's current list, then "Entregues" and "Cancelados". Search "Buscar por número ou cliente". Filter "Só com alerta". Button "Novo pedido". A link from Hoje may preset a phase: the list then shows a chip with the word of that phase in the store's own list and a ×, such as "Aguardando sinal ×", which takes the filter off. With no result: "Nenhum pedido encontrado." (never "Nenhum pedido ainda." while a filter is on).
-- Table "Pedido", "Cliente", "Status", "Itens prontos", "Entrega prevista", "Total". "Pedido" shows the number in mono (P-0231). "Itens prontos" is "{a} de {b}". An alert sits on top of the status: "Pode atrasar" or "Atrasada", with its icon.
+- The search and filters are on the page's ground above one white sheet that holds the tabs, the chip and the table; the sheet's rows are the order's number, customer, status and promised date first, then the secondary figures. Table "Pedido", "Cliente", "Status", "Entrega prevista", "Itens prontos", "Total". "Pedido" shows the number in mono (P-0231). "Itens prontos" is "{a} de {b}". An alert sits on top of the status: "Pode atrasar" or "Atrasada", with its icon. On the phone the tab row scrolls to the open tab, so the active filter is never out of sight.
 - While loading: "Carregando os pedidos…". Empty: "Nenhum pedido ainda." with "Novo pedido". No results: "Nenhum pedido encontrado." "Carregar mais".
-- On the phone each order is a card: number and status, then "Cliente", "Itens prontos", "Entrega prevista", "Total".
+- On the phone each order is a card: number and status (with its alert), then "Cliente", "Entrega prevista", "Itens prontos", "Total".
 
 ### Novo pedido and Alterar pedido
 
-- Title "Novo pedido" or "Alterar pedido P-0231".
+- Title "Novo pedido" or "Alterar pedido P-0231". The form is one white sheet per group, in the order the order is made: Cliente, Itens, Entrega and Valores. "Resumo", the approval and the buttons are one column after them: on a wide screen it is on the right and stays in view while the fields change; on a narrow one it comes after the groups, so the summary is always before the button that saves.
 - **Cliente:** "Buscar cliente" (name or WhatsApp), or "Novo cliente" with "Nome" and "WhatsApp" and the button "Criar cliente" (which only takes the two fields: the customer is made, or found by its WhatsApp, when the order is saved). "Informe o cliente do pedido." Once chosen: the name and WhatsApp, with "Trocar cliente" (not when changing an order). A search with nothing: "Nenhum cliente encontrado."
 - **Itens:** "Adicionar kit" and "Adicionar item".
   - A kit shows its items; a swappable one has "Trocar" with the kit's alternatives. A swap shows "{item} no lugar de {item}".
@@ -487,7 +487,7 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 - **Valores** (Dono and Admin only change these): "Desconto", "Sinal (%)" with the hint "Padrão da loja: {n}%", "Dias de {Montagem}" and "Margem de segurança (dias)", each "Padrão da loja: {n} dias".
   - "O desconto não pode passar do valor dos itens." "Use um sinal de 0 a 100%." "Use de 0 a 60 dias." "Confira o valor." (a discount or freight that is not an amount).
 - **Resumo**, always from the API ("Calculando…" while it waits; "Os valores aparecem quando o pedido tiver itens." before that): "Itens: {valor}", "Frete: {valor}", "Desconto: −{valor}", "Total: {valor}", "Sinal ({n}%): {valor}" (since milestone 11 the sinal is a percent of the items less the discount: the frete never enters it, ADR 0038), "Entrega prevista: {data}" ("{n} dias depois do sinal"), and for the Dono "Custo: {valor}" and "Margem: {valor} ({n}%)" ("—" when the order has no cost to give). The other roles never see the last two.
-- Buttons: "Salvar rascunho", "Salvar e enviar ao cliente" (moves the order to the next status and opens WhatsApp with the tracking link), "Cancelar". When changing: "Salvar alterações".
+- Buttons, the main one first: "Salvar e enviar ao cliente" (moves the order to the next status and opens WhatsApp with the tracking link), "Salvar rascunho", "Cancelar". When changing: "Salvar alterações". A refusal of the save is shown right above the buttons.
 - **Changing a paid order** (Dono and Admin, before {Montagem}):
   - a notice "Este pedido já tem pagamento. Combine a mudança com o cliente antes de salvar.";
   - box "O cliente aprovou a mudança", required: "Confirme que o cliente aprovou a mudança.";
@@ -527,8 +527,9 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
 ### Hoje
 
 - Title "Hoje", with the date ("sexta-feira, 27 de novembro").
+- The work comes first: "Precisa de você", then "Próximas entregas", each on a white sheet. On a wide screen the summary cards are a quiet column on the right; on a narrower one they come after the two lists.
 - **Summary cards:** "Pedidos ativos", "Aguardando sinal", "Com alerta", "Entregas nos próximos 7 dias". Each opens Pedidos with that filter.
-- **"Precisa de você"**, most urgent first. Each entry names the order and the customer and opens the order:
+- **"Precisa de você"**, most urgent first. Each entry names the order and the customer and opens the order; an order entry also gives the promised date, "Entrega {data}", before its verb (an entry with no order, such as purchasing, has no date). On a phone the order, what changed, and then the date and the verb are lines of the entry:
   - "{item} está atrasado." (Atrasada)
   - "{item} pode atrasar a entrega." (Pode atrasar)
   - "Aguardando o sinal há {n} dias." (after 3 days)
@@ -538,7 +539,7 @@ Hoje · Pedidos · Catálogo · Clientes · Financeiro · Equipe · Configuraç�
   - One row for each order: when several items of one order are late or at risk, the order has one entry, "{n} itens estão atrasados." or "{n} itens podem atrasar a entrega." (the item's own sentence above for one item). It keeps the place of the first entry.
   - Each entry ends with the one thing to do, as a word at its right edge inside the same link: "Resolver" (late, at risk), "Comprar" ("{n} itens para comprar de {fornecedor}."), "Informar prazo" ("Pedido de compra C-0012 sem prazo do fornecedor"), "Avisar" ("Avise {fornecedor}: …") and "Abrir pedido" (the rest). The "Estoque baixo" entry keeps its own "Repor estoque" beside it.
   - Five entries show at most, purchasing first, then orders, then "Estoque baixo". With more, the button "Ver os outros {n}" shows the rest in place and becomes "Ver menos".
-- **"Próximas entregas":** the active orders by delivery date: number, customer, status, "Itens prontos {a} de {b}", "Entrega {data}". "Ver todos os pedidos". Nothing coming: "Nenhuma entrega prevista."
+- **"Próximas entregas":** the active orders by delivery date: number, customer, status, "Itens prontos {a} de {b}", "Entrega {data}". "Ver todos os pedidos" is at the end of the sheet's title row. Nothing coming: "Nenhuma entrega prevista."
 - While loading: "Carregando o resumo de hoje…". With more active orders than Hoje reads: "Mostrando só os 500 pedidos ativos com entrega mais próxima. Os números e os avisos desta tela cobrem só esses pedidos."
 - "Entregas nos próximos 7 dias" opens the plain order list until the list can filter by delivery window.
 

@@ -5,7 +5,9 @@
  * "Novo pedido" needs `order:write`. A link can preset the list (Hoje's
  * cards do): `?status={key}`, `?scope=handed_over` or `cancelled`, and
  * `?phase={phase}`, `?alert=true` and `?origin=store`; the address follows the tab and the alert filter, so a reload
- * lands on the same list. The default list leaves out the store page orders
+ * lands on the same list. In admin v2 the search and filters sit on the ground
+ * above one sheet that holds the tabs and the table; at phone width the sheet
+ * steps aside and each order is its own card. The default list leaves out the store page orders
  * still awaiting their payment at checkout; the chip "Aguardando pagamento"
  * (`?scope=awaiting_payment`) lists them (ADR 0046).
  */
@@ -118,91 +120,94 @@ function newOrder(): void {
       @search="refresh"
       @new-order="newOrder"
     />
-    <StatusTabs
-      v-model="selectedTab"
-      :tabs="tabs"
-    />
 
-    <div class="chips">
-      <button
-        :id="tabElementId(awaitingPaymentTab)"
-        type="button"
-        class="awaiting-chip"
-        :aria-pressed="awaiting"
-        @click="toggleAwaiting"
-      >
-        <IconClock
-          :size="16"
-          stroke-width="2"
-          aria-hidden="true"
-        />
-        Aguardando pagamento
-      </button>
-      <button
-        v-if="phase !== undefined && phaseLabel"
-        type="button"
-        class="chip"
-        :aria-label="`Tirar o filtro ${phaseLabel}`"
-        @click="clearPhase"
-      >
-        {{ phaseLabel }} ×
-      </button>
-    </div>
-    <p
-      v-if="awaiting"
-      class="muted"
-    >
-      Pedidos da loja que o cliente ainda não pagou. Não entram em Hoje, Compras nem Produção, e são cancelados sozinhos em 24 horas.
-    </p>
-
-    <div
-      id="orders-panel"
-      class="panel"
-      role="tabpanel"
-      :aria-labelledby="tabElementId(tab)"
-    >
-      <p
-        v-if="error"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-      <BaseButton
-        v-if="loadFailed"
-        @click="store.reload()"
-      >
-        Tentar de novo
-      </BaseButton>
-
-      <OrderTable
-        v-if="items.length > 0"
-        :items="items"
+    <div class="sheet">
+      <StatusTabs
+        v-model="selectedTab"
+        :tabs="tabs"
       />
+
+      <div class="chips">
+        <button
+          :id="tabElementId(awaitingPaymentTab)"
+          type="button"
+          class="awaiting-chip"
+          :aria-pressed="awaiting"
+          @click="toggleAwaiting"
+        >
+          <IconClock
+            :size="16"
+            stroke-width="2"
+            aria-hidden="true"
+          />
+          Aguardando pagamento
+        </button>
+        <button
+          v-if="phase !== undefined && phaseLabel"
+          type="button"
+          class="chip"
+          :aria-label="`Tirar o filtro ${phaseLabel}`"
+          @click="clearPhase"
+        >
+          {{ phaseLabel }} ×
+        </button>
+      </div>
       <p
-        v-else-if="(loading || !loaded) && !error"
+        v-if="awaiting"
         class="muted"
       >
-        Carregando os pedidos…
+        Pedidos da loja que o cliente ainda não pagou. Não entram em Hoje, Compras nem Produção, e são cancelados sozinhos em 24 horas.
       </p>
-      <template v-else-if="!error">
-        <p class="muted">
-          {{ empty ? 'Nenhum pedido ainda.' : awaiting && onlyTheChip() ? 'Nenhum pedido aguardando pagamento.' : 'Nenhum pedido encontrado.' }}
+
+      <div
+        id="orders-panel"
+        class="panel"
+        role="tabpanel"
+        :aria-labelledby="tabElementId(tab)"
+      >
+        <p
+          v-if="error"
+          role="alert"
+        >
+          {{ error }}
         </p>
         <BaseButton
-          v-if="empty && canWrite"
-          variant="primary"
-          @click="newOrder"
+          v-if="loadFailed"
+          @click="store.reload()"
         >
-          Novo pedido
+          Tentar de novo
         </BaseButton>
-      </template>
-      <BaseButton
-        v-if="hasMore"
-        :disabled="loading"
-        @click="store.loadMore()"
-      >
-        Carregar mais
-      </BaseButton>
+
+        <OrderTable
+          v-if="items.length > 0"
+          :items="items"
+        />
+        <p
+          v-else-if="(loading || !loaded) && !error"
+          class="muted"
+        >
+          Carregando os pedidos…
+        </p>
+        <template v-else-if="!error">
+          <p class="muted">
+            {{ empty ? 'Nenhum pedido ainda.' : awaiting && onlyTheChip() ? 'Nenhum pedido aguardando pagamento.' : 'Nenhum pedido encontrado.' }}
+          </p>
+          <BaseButton
+            v-if="empty && canWrite"
+            variant="primary"
+            @click="newOrder"
+          >
+            Novo pedido
+          </BaseButton>
+        </template>
+        <BaseButton
+          v-if="hasMore"
+          :disabled="loading"
+          @click="store.loadMore()"
+        >
+          Carregar mais
+        </BaseButton>
+      </div>
     </div>
   </section>
 </template>
@@ -211,15 +216,36 @@ function newOrder(): void {
 .pedidos {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: stretch;
+  gap: var(--enc-space-4);
+}
+/*
+ * Admin v2: the tabs, the chips and the table share one sheet on the ground.
+ * The table's first and last cells meet the sheet's padding, so the rows run
+ * edge to edge inside it.
+ */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-3);
+  min-width: 0;
+  padding: 0 21px 13px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
 }
 .panel {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 16px;
-  width: 100%;
+  gap: var(--enc-space-4);
+  min-width: 0;
+}
+.panel > :is(table, p, button) {
+  max-width: 100%;
+}
+.panel > table {
+  align-self: stretch;
 }
 p {
   margin: 0;
@@ -254,8 +280,17 @@ p {
   color: var(--enc-ink-secondary);
 }
 
+/* Phone: the sheet steps aside, so each order card is the sheet and the tabs and chips sit on the ground. */
 @media (max-width: 640px) {
-  .pedidos,
+  .pedidos {
+    gap: var(--enc-space-3);
+  }
+  .sheet {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
   .panel {
     align-items: stretch;
   }

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
  * OrderTable is the order list: the number (a link to the order, in mono),
- * the customer, the status with its alert on top, "Itens prontos" as "a de
- * b", "Entrega prevista" and the total. The status words come from the
+ * the customer, the status with its alert on top and "Entrega prevista" are
+ * the core of a row (admin v2); "Itens prontos" as "a de b" and the total
+ * follow. The status words come from the
  * order's own workflow, the badge color from its phase; an order awaiting its
  * payment at checkout shows "Aguardando pagamento" instead (ADR 0046). An order made on the
  * store page carries the tag "Da loja" beside its number. On the phone each
  * order is a compact card (enc-cards--rows): number and status on the first
- * line, the customer on the second, then "Itens prontos", "Entrega prevista"
+ * line, the customer on the second, then "Entrega prevista", "Itens prontos"
  * and the total.
  */
 import type { OrderSummary } from '@encomendo/api'
@@ -39,14 +40,14 @@ defineProps<{
         <th scope="col">
           Status
         </th>
+        <th scope="col">
+          Entrega prevista
+        </th>
         <th
           scope="col"
           class="number"
         >
           Itens prontos
-        </th>
-        <th scope="col">
-          Entrega prevista
         </th>
         <th
           scope="col"
@@ -101,16 +102,16 @@ defineProps<{
           </span>
         </td>
         <td
+          class="promise enc-cards__meta"
+          data-label="Entrega prevista"
+        >
+          {{ formatCivilDate(order.deliveryDate) }}
+        </td>
+        <td
           class="number enc-number enc-cards__meta"
           data-label="Itens prontos"
         >
           {{ order.itemsReady }} de {{ order.itemsTotal }}
-        </td>
-        <td
-          class="enc-cards__meta"
-          data-label="Entrega prevista"
-        >
-          {{ formatCivilDate(order.deliveryDate) }}
         </td>
         <td
           class="number enc-number enc-cards__meta"
@@ -138,9 +139,24 @@ td {
 }
 thead th {
   color: var(--enc-ink-secondary);
+  font-weight: 600;
 }
 tbody th {
   font-weight: 400;
+}
+tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+th:first-child {
+  padding-left: 0;
+}
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+.promise {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .number {
   text-align: right;
@@ -149,6 +165,7 @@ tbody th {
   color: var(--enc-ink);
   font-family: var(--enc-font-mono);
   font-weight: 600;
+  white-space: nowrap;
 }
 .from-store {
   margin-left: 8px;
@@ -168,6 +185,11 @@ tbody th {
 
 /* Phone: the cards of enc-cards (tokens.css); the number is the card's title and a 48 px target. */
 @media (max-width: 640px) {
+  th:first-child,
+  th:last-child,
+  td:last-child {
+    padding: 0;
+  }
   .number {
     text-align: left;
   }
