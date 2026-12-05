@@ -242,7 +242,7 @@ With the integration on, the worker also runs the shipping jobs: it applies trac
 
 ### Asaas (online payments)
 
-Clients pay through each store's own Asaas subaccount (ADR 0039, ADR 0048). The variables (`deploy/.env.prod`; none is read while `ASAAS_ENABLED` is false, which is the default):
+Clients pay through each store's own Asaas subaccount (ADR 0039, ADR 0048). The variables (`deploy/.env.prod`; none is read while `ASAAS_ENABLED` is false, which is the default). `docker-compose.prod.yml` passes them, and those of plans and billing below, to the api and the worker alike (its `x-asaas` block), so turning a switch on needs only `deploy/.env.prod`:
 
 | Variable | What it is |
 | --- | --- |
@@ -269,6 +269,17 @@ Encomendo bills the stores for their plans through an Asaas subscription on its 
 | `ASAAS_CARD_RATES` | Optional, shared with online payments: the fallback of Encomendo's own card rates, which price the 12x "Acréscimo do cartão" of a yearly plan |
 
 The role `encomendo_billing_fn` must exist first (above). Turning billing off after it went live freezes the stores that are `unpaid`: see "The billing trigger's role" for the SQL that lifts one.
+
+With `BILLING_ENABLED` on, the worker runs a billing loop of its own (ADR 0049 section 11):
+
+- **At start** it registers the parent webhook (`EnsureWebhook`), and tries again every 15 minutes until Asaas answers. Check the webhook in Asaas's panel after the first start ("Before go-live").
+- **Every `OUTBOX_INTERVAL`** it applies the parent webhook's events of each store, reading every payment back from Asaas.
+- **Every 15 minutes** it takes each store's dated steps (`Advance`): the trials start on `BILLING_LIVE_SINCE`, then trial ends, renewals, past due, suspensions and cancels taking effect, and the read-back of payments a webhook missed.
+- **Daily at 09:00 in Brazil's time** (and at start when that hour has passed) it records the dated e-mails (`Remind`): the trial's end in 3 days and tomorrow, past due, and the suspension in 2 days.
+
+Each round has a deadline and skips the stores the platform suspended. The e-mails to the Dono (trial start, invoice available, past due, suspension in 2 days, suspended, payment received, a duplicate refunded, cancel marked, subscription ended) go out through the outbox relay and the same SMTP as the staff e-mails, to the store's owners whatever their "Avisos por e-mail" says, once each (`billing_notices`), and never carry the CPF or CNPJ. Whatever the switch says, the relay gives each new store its subscription row (`tenancy.tenant_created`), so every store has one before billing is turned on.
+
+An `unpaid` store takes no new online payment (0046), but the Asaas jobs above still read back its clients' payments in flight: a Pix shown before the store stopped paying, and paid after, is credited to the order (ADR 0049 C27).
 
 ### Store pages
 

@@ -22,6 +22,29 @@ x-walg: &walg
   WALG_LIBSODIUM_KEY_PATH: /run/secrets/walg_key
   WALG_LIBSODIUM_KEY_TRANSFORM: hex
 
+# Asaas (deploy/README.md, "Asaas (online payments)" and "Plans and
+# billing"), for the api and the worker alike. Both switches are off by
+# default, and then none of the rest is read. ASAAS_ENABLED turns on the
+# stores' online payments (ADR 0039, ADR 0048); BILLING_ENABLED turns on
+# Encomendo's billing of the stores on its own (parent) account (ADR 0049),
+# and needs ASAAS_BASE_URL, ASAAS_API_KEY and ASAAS_WEBHOOK_BASE_URL even
+# with ASAAS_ENABLED off. Keep BILLING_ENABLED off until every item of
+# "Before go-live" in docs/plans/plans-and-billing.md is done.
+x-asaas: &asaas
+  ASAAS_ENABLED: ${ASAAS_ENABLED:-false}
+  ASAAS_BASE_URL: ${ASAAS_BASE_URL:-https://api.asaas.com/v3}
+  ASAAS_API_KEY: ${ASAAS_API_KEY:-}
+  ASAAS_WALLET_ID: ${ASAAS_WALLET_ID:-}
+  ASAAS_WEBHOOK_BASE_URL: ${ASAAS_WEBHOOK_BASE_URL:-https://${API_HOST}}
+  PAYMENT_ACCOUNT_KEYS: ${PAYMENT_ACCOUNT_KEYS:-}
+  PAYMENT_ACCOUNT_KEY_ID: ${PAYMENT_ACCOUNT_KEY_ID:-}
+  ASAAS_CARD_RATES: ${ASAAS_CARD_RATES:-}
+  ASAAS_ANTICIPATION_RATES: ${ASAAS_ANTICIPATION_RATES:-}
+  BILLING_ENABLED: ${BILLING_ENABLED:-false}
+  BILLING_LIVE_SINCE: ${BILLING_LIVE_SINCE:-}
+  ASAAS_BILLING_WEBHOOK_TOKEN: ${ASAAS_BILLING_WEBHOOK_TOKEN:-}
+  ASAAS_BILLING_WEBHOOK_EMAIL: ${ASAAS_BILLING_WEBHOOK_EMAIL:-}
+
 services:
   # Debian Postgres 17 with WAL-G and WAL archiving on (deploy/postgres/Dockerfile),
   # published by release.yml. An existing volume made by the old Alpine image
@@ -133,6 +156,8 @@ services:
       META_TOKEN_KEY_ID: ${META_TOKEN_KEY_ID:-}
       # The secret typed in the Meta app's webhook settings (ADR 0043, phase 3).
       META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
+      # Online payments and plans and billing (x-asaas above), off by default.
+      <<: *asaas
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       STORE_ORIGIN_TEMPLATE: ${STORE_ORIGIN_TEMPLATE:?}
       BASE_DOMAIN: ${BASE_DOMAIN:-}
@@ -193,6 +218,11 @@ services:
       META_REDIRECT_URL: ${META_REDIRECT_URL:-https://${ADMIN_HOST}/api/v1/ads/meta/callback}
       META_TOKEN_KEYS: ${META_TOKEN_KEYS:-}
       META_TOKEN_KEY_ID: ${META_TOKEN_KEY_ID:-}
+      # The Asaas jobs with ASAAS_ENABLED on, and the billing loop with
+      # BILLING_ENABLED on: the parent webhook registered at start, the
+      # billing inbox, Advance every 15 minutes, the e-mails to the Dono at
+      # 09:00 (x-asaas above; ADR 0049 section 11).
+      <<: *asaas
     depends_on:
       migrate:
         condition: service_completed_successfully

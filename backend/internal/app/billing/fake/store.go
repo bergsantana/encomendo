@@ -633,6 +633,17 @@ func (s *Store) RecordNotice(ctx context.Context, tenant shared.TenantID, id sha
 	return true, nil
 }
 
+// NoticeSent implements appbilling.Repository.
+func (s *Store) NoticeSent(ctx context.Context, tenant shared.TenantID, kind appbilling.NoticeKind, day shared.CivilDate) (bool, error) {
+	if err := systemOnly(ctx, tenant); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.notices[noticeKey{tenant: tenant, kind: kind, day: day}]
+	return ok, nil
+}
+
 // Pending implements appbilling.Inbox.
 func (s *Store) Pending(ctx context.Context, tenant shared.TenantID, now time.Time, limit int) ([]appbilling.InboxEvent, error) {
 	if err := systemOnly(ctx, tenant); err != nil {

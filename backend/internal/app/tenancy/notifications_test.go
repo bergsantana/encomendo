@@ -250,6 +250,40 @@ func TestStoreOrderAudience_OnlyMembersWithTheSwitchOn(t *testing.T) {
 	}
 }
 
+// TestOwnerAudience_TheDonosWhateverTheirSwitch: the e-mails about the
+// store's plan and bills go to its owners only, even with "Avisos por
+// e-mail" off, and never to another store's (ADR 0049). Without the Members
+// port it is an error, not a panic; a staff caller is refused.
+func TestOwnerAudience_TheDonosWhateverTheirSwitch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	tm := h.team(t)
+	other, _ := h.newStore(t, "outra")
+	if _, err := h.svc.SetNotifications(tm.as(t, tm.owner, shared.RoleOwner), apptenancy.SetNotificationsInput{StoreOrders: false, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := apptenancy.NewNotices(apptenancy.Deps{Tenants: h.store, Notices: h.store, Members: h.store, Users: h.users, Tx: h.tx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := n.OwnerAudience(systemOf(t, tm.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.StoreName != "Loja altarpm" || !slices.Equal(emailsOf(got), []string{"altarpm@ex.com"}) {
+		t.Errorf("audience = %+v, want the owner alone", got)
+	}
+	if o, err := n.OwnerAudience(systemOf(t, other)); err != nil || !slices.Equal(emailsOf(o), []string{"outra@ex.com"}) {
+		t.Errorf("other store = %+v, %v", o, err)
+	}
+	if _, err := n.OwnerAudience(tm.as(t, tm.owner, shared.RoleOwner)); !errors.Is(err, shared.ErrForbidden) {
+		t.Errorf("a staff caller: %v, want ErrForbidden", err)
+	}
+	if _, err := h.notices(t).OwnerAudience(systemOf(t, tm.store)); err == nil {
+		t.Error("without Members: no error")
+	}
+}
+
 func TestNewLeadAudience_ItsOwnSwitch(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

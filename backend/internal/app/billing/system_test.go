@@ -55,6 +55,33 @@ func TestCreateSubscription_OncePerStore(t *testing.T) {
 	}
 }
 
+// With billing off the worker builds a System with no Asaas at all, for
+// CreateSubscription alone (C26): every other step does nothing, and
+// ApplyPayment, which needs Asaas, refuses.
+func TestNewSystem_OffNeedsNoAsaas(t *testing.T) {
+	t.Parallel()
+	w := newWorldWith(t, false)
+	sys, err := appbilling.NewSystem(appbilling.Deps{Repo: w.store, Tx: w.tx, Clock: w.clock, IDs: w.ids, Events: w.events})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appbilling.NewSystem(appbilling.Deps{Repo: w.store, Tx: w.tx, Clock: w.clock, IDs: w.ids, Events: w.events, Enabled: true}); err == nil {
+		t.Error("on with no Provider: built")
+	}
+	if err := sys.CreateSubscription(w.sysCtx(), w.tenant); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := sys.Advance(w.sysCtx(), w.tenant); err != nil || len(run.Steps) != 0 {
+		t.Errorf("Advance off = %+v, %v", run, err)
+	}
+	if _, err := sys.ApplyPayment(w.sysCtx(), w.tenant, "pay_1"); !errors.Is(err, appbilling.ErrBillingOff) {
+		t.Errorf("ApplyPayment off: %v", err)
+	}
+	if err := sys.EnsureWebhook(context.Background()); err != nil {
+		t.Errorf("EnsureWebhook off: %v", err)
+	}
+}
+
 // The trial's whole life, one worker round at a time: it starts once
 // billing is live, ends on Básico mensal when nothing was chosen (Q1),
 // goes past due the day after, and is suspended when the grace ends. Each

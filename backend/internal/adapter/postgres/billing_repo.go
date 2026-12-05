@@ -393,6 +393,21 @@ func (*BillingRepo) RecordNotice(ctx context.Context, tenant shared.TenantID, id
 	return affected(res, "record the notice")
 }
 
+// NoticeSent implements appbilling.Repository.
+func (*BillingRepo) NoticeSent(ctx context.Context, tenant shared.TenantID, kind appbilling.NoticeKind, day shared.CivilDate) (bool, error) {
+	db, err := billingSystem(ctx, tenant)
+	if err != nil {
+		return false, err
+	}
+	var n int64
+	err = db.Table("billing_notices").Where("tenant_id = ? AND kind = ? AND notice_date = ?", tenant.String(), string(kind), day.String()).
+		Count(&n).Error
+	if err != nil {
+		return false, wrap("read the notice", err)
+	}
+	return n > 0, nil
+}
+
 // BillingInbox implements appbilling.Inbox on billing_events (0045), in the
 // store's system scope: staff read none of it. Only asaas_billing_event
 // (0046) writes an event; closing one drops its body.

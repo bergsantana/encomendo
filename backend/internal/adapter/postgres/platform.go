@@ -90,15 +90,18 @@ func (p *PlatformStores) WithPendingEvents(ctx context.Context, now time.Time) (
 	return out, nil
 }
 
-// WithDueChargeEvents returns the active stores whose Asaas webhook inbox
-// has an event neither processed nor given up on that is due by now, in id
-// order (ADR 0039 section 5). The platform role reads only the inbox's
-// tenant and state columns (0029): never an event's type or body.
+// WithDueChargeEvents returns the active and unpaid stores whose Asaas
+// webhook inbox has an event neither processed nor given up on that is due
+// by now, in id order (ADR 0039 section 5). The platform role reads only the
+// inbox's tenant and state columns (0029): never an event's type or body. An
+// unpaid store is kept (ADR 0049 C27): a client's Pix or card confirmed
+// after the store stopped paying Encomendo is the client's money, and is
+// still credited to the order. A suspended store's events wait.
 func (p *PlatformStores) WithDueChargeEvents(ctx context.Context, now time.Time) ([]shared.TenantID, error) {
 	var ids []string
 	err := p.db.gorm.WithContext(ctx).Raw(`SELECT DISTINCT e.tenant_id
 		FROM charge_events e
-		JOIN tenants t ON t.id = e.tenant_id AND t.status = 'active'
+		JOIN tenants t ON t.id = e.tenant_id AND t.status IN ('active', 'unpaid')
 		WHERE e.processed_at IS NULL AND e.failed_at IS NULL
 		  AND (e.next_attempt_at IS NULL OR e.next_attempt_at <= ?)
 		ORDER BY e.tenant_id`, now).Scan(&ids).Error
@@ -108,18 +111,23 @@ func (p *PlatformStores) WithDueChargeEvents(ctx context.Context, now time.Time)
 	return tenantIDs(ids)
 }
 
-// PaymentStore is an active store with an Asaas account, as the platform
-// role reads it: whether the account is approved, and nothing else of it.
+// PaymentStore is an active or unpaid store with an Asaas account, as the
+// platform role reads it: whether the account is approved, and nothing else
+// of it.
 type PaymentStore struct {
 	Tenant   shared.TenantID
 	Approved bool
 }
 
-// WithPaymentAccount returns the active stores with an Asaas account, in id
-// order: the daily refresh reads each one's state, and the read-back of
-// lost webhooks and the expiry of Cobranças run for the approved ones (ADR
-// 0039 sections 1 and 13). The platform role reads only an account's store
-// and state (0029).
+// WithPaymentAccount returns the active and unpaid stores with an Asaas
+// account, in id order: the daily refresh reads each one's state, and the
+// read-back of lost webhooks and the expiry of Cobranças run for the
+// approved ones (ADR 0039 sections 1 and 13). The platform role reads only
+// an account's store and state (0029). An unpaid store is kept for its
+// clients' payments still in flight (ADR 0049 C27): it takes no new one
+// (0046), but a Pix code already shown may still be paid, a lost webhook
+// must still be read back, and a refund or a chargeback still reaches the
+// order.
 func (p *PlatformStores) WithPaymentAccount(ctx context.Context) ([]PaymentStore, error) {
 	var rows []struct {
 		ID       string `gorm:"column:tenant_id"`
@@ -127,7 +135,7 @@ func (p *PlatformStores) WithPaymentAccount(ctx context.Context) ([]PaymentStore
 	}
 	err := p.db.gorm.WithContext(ctx).Raw(`SELECT a.tenant_id, a.state = 'approved' AS approved
 		FROM payment_accounts a
-		JOIN tenants t ON t.id = a.tenant_id AND t.status = 'active'
+		JOIN tenants t ON t.id = a.tenant_id AND t.status IN ('active', 'unpaid')
 		ORDER BY a.tenant_id`).Scan(&rows).Error
 	if err != nil {
 		return nil, wrap("list the stores with a payment account", err)
@@ -158,10 +166,10 @@ func tenantIDs(ids []string) ([]shared.TenantID, error) {
 
 // CheckoutStore is a store with an order still awaiting its payment at
 // checkout past its deadline (ADR 0046), as the platform role reads it.
-// ByAsaas says the store is active with an approved account: the Asaas
-// jobs expire its orders, after cancelling their payments at Asaas; any
-// other store's are expired by the stores' loop, since nothing can be paid
-// there.
+// ByAsaas says the store is active or unpaid with an approved account, the
+// stores the Asaas jobs list (WithPaymentAccount, ADR 0049 C27): they expire
+// its orders, after cancelling their payments at Asaas; any other store's
+// are expired by the stores' loop, since nothing can be paid there.
 //
 // Approved says the account is approved whatever the store's status: a
 // suspended store's open payments are still cancelled at Asaas first.
@@ -182,7 +190,7 @@ func (p *PlatformStores) WithExpiredCheckouts(ctx context.Context, now time.Time
 		Approved bool   `gorm:"column:approved"`
 	}
 	err := p.db.gorm.WithContext(ctx).Raw(`SELECT o.tenant_id,
-			bool_or(coalesce(a.state = 'approved' AND t.status = 'active', false)) AS by_asaas,
+			bool_or(coalesce(a.state = 'approved' AND t.status IN ('active', 'unpaid'), false)) AS by_asaas,
 			bool_or(coalesce(a.state = 'approved', false)) AS approved
 		FROM orders o
 		JOIN tenants t ON t.id = o.tenant_id

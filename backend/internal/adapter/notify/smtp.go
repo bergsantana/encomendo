@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	appbilling "github.com/bergsantana/encomendo/backend/internal/app/billing"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
 	apporder "github.com/bergsantana/encomendo/backend/internal/app/order"
@@ -72,6 +73,7 @@ var (
 	_ apptenancy.InvitationMailer = (*SMTP)(nil)
 	_ appidentity.LoginCodeMailer = (*SMTP)(nil)
 	_ storefront.Confirmations    = (*SMTP)(nil)
+	_ appbilling.Mailer           = (*SMTP)(nil)
 )
 
 // NewSMTP returns the mailer. It returns an error for a sender address, an
@@ -199,6 +201,18 @@ func (s *SMTP) SendStoreOrderNotice(ctx context.Context, n apporder.StoreOrderNo
 // a failure, the error never carries the address, and the subject and body
 // come complete from app/leads with none of the person's data.
 func (s *SMTP) SendLeadNotice(ctx context.Context, n appleads.LeadNotice) error {
+	msg := s.compose(n.To.String(), n.Subject, n.Body)
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	return s.deliver(ctx, n.To.String(), msg)
+}
+
+// SendBillingNotice sends an e-mail to a Dono about the store's plan and
+// bills before it returns (ADR 0049), as SendStoreOrderNotice does: the
+// outbox relay retries a failure, the error never carries the address, and
+// the subject and body come complete from app/billing, with no Dados de
+// cobrança.
+func (s *SMTP) SendBillingNotice(ctx context.Context, n appbilling.Notice) error {
 	msg := s.compose(n.To.String(), n.Subject, n.Body)
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()

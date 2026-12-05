@@ -118,10 +118,21 @@ type Notices struct {
 	notices MemberNotices
 	users   UserDirectory
 	tx      appshared.TxManager
+	// members lists the team for OwnerAudience; OwnerAudience returns
+	// errNoMembers while it is nil.
+	members Members
 }
 
+// errNoMembers means Notices were built without Deps.Members, a wiring bug
+// that must not become a nil dereference in the worker.
+var errNoMembers = errors.New("tenancy notices: no Members port (Deps.Members)")
+
+// ownerPage is how many memberships OwnerAudience reads at a time.
+const ownerPage = 100
+
 // NewNotices returns Notices over d's Tenants, Notices, Users and Tx, or an
-// error naming the first of them that is missing.
+// error naming the first of them that is missing. d.Members is optional:
+// only OwnerAudience reads it.
 func NewNotices(d Deps) (*Notices, error) {
 	switch {
 	case d.Tenants == nil:
@@ -133,7 +144,7 @@ func NewNotices(d Deps) (*Notices, error) {
 	case d.Tx == nil:
 		return nil, errors.New("tenancy notices: Tx is required")
 	}
-	return &Notices{tenants: d.Tenants, notices: d.Notices, users: d.Users, tx: d.Tx}, nil
+	return &Notices{tenants: d.Tenants, notices: d.Notices, users: d.Users, tx: d.Tx, members: d.Members}, nil
 }
 
 // StoreOrderAudience returns the name of the store of the system scope and
@@ -152,6 +163,42 @@ func (n *Notices) StoreOrderAudience(ctx context.Context) (Audience, error) {
 // System scope only.
 func (n *Notices) NewLeadAudience(ctx context.Context) (Audience, error) {
 	return n.audience(ctx, n.notices.NotifiedOfNewLeads)
+}
+
+// OwnerAudience is StoreOrderAudience for the e-mails about the store's
+// plan and bills (ADR 0049): the store's Donos, whatever their "Avisos por
+// e-mail" says, since a bill is not a notice one may turn off. System scope
+// only. It returns an error when Notices were built without Deps.Members.
+func (n *Notices) OwnerAudience(ctx context.Context) (Audience, error) {
+	if n.members == nil {
+		return Audience{}, errNoMembers
+	}
+	return n.audience(ctx, n.owners)
+}
+
+// owners lists the store's owners, oldest first, page by page.
+func (n *Notices) owners(ctx context.Context, tenant shared.TenantID) ([]*tenancy.Membership, error) {
+	var out []*tenancy.Membership
+	cursor := ""
+	for {
+		page, err := shared.NewPageRequest(cursor, ownerPage)
+		if err != nil {
+			return nil, err
+		}
+		got, err := n.members.Memberships(ctx, tenant, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range got.Items {
+			if m.Role() == shared.RoleOwner {
+				out = append(out, m)
+			}
+		}
+		if !got.HasMore() {
+			return out, nil
+		}
+		cursor = got.NextCursor
+	}
 }
 
 // audience reads the store of the system scope and the members list

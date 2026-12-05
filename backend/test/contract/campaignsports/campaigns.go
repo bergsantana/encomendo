@@ -16,6 +16,7 @@ import (
 var CampaignCases = []suiteCase{
 	{"a campaign round-trips through its moves with versions", campaignRoundTrip},
 	{"a campaign cancelled as stalled is stored with its reason and no member", campaignStalledCancel},
+	{"a campaign cancelled for the plan or a suspension keeps its reason", campaignPlanCancel},
 	{"one campaign sends at a time per store", campaignOneSending},
 	{"the list orders, filters and pages", campaignList},
 	{"only a draft at its version is deleted", campaignDeleteDraft},
@@ -80,6 +81,25 @@ func campaignStalledCancel(t *testing.T, h Harness) {
 	if got.Status() != campaigns.CampaignCancelled || got.CancelReason() != campaigns.CancelStalled ||
 		!got.CancelledBy().IsZero() || !got.FinishedAt().Equal(later) {
 		t.Errorf("cancelled = %+v", got.Record())
+	}
+}
+
+// campaignPlanCancel: the system's cancels when the plan loses Campanhas or
+// the store is suspended (ADR 0049 section 9, 0047's cancel reasons) are
+// stored with their reason and no member.
+func campaignPlanCancel(t *testing.T, h Harness) {
+	s := h.NewStore(t)
+	tpl := h.template(t, s, "Natal", h.NewMetaID())
+	for _, reason := range []campaigns.CancelReason{campaigns.CancelPlan, campaigns.CancelStoreSuspended} {
+		c := h.start(t, s, h.draft(t, s, tpl.ID(), "Campanha "+string(reason)), 2)
+		if err := c.Cancel(reason, shared.UserID{}, h.Now()); err != nil {
+			t.Fatal(err)
+		}
+		h.must(t, s.system(), func(ctx context.Context) error { return h.Campaigns.Update(ctx, c) })
+		got := h.campaign(t, s, c.ID())
+		if got.Status() != campaigns.CampaignCancelled || got.CancelReason() != reason || !got.CancelledBy().IsZero() {
+			t.Errorf("cancelled for %s = %+v", reason, got.Record())
+		}
 	}
 }
 

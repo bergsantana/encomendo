@@ -40,11 +40,14 @@ type followUp struct {
 // is taken by the open renewal invoice it is due for. Applying the same
 // word twice changes nothing.
 //
-// It returns ErrPaymentMismatch for a payment of another customer, and the
-// Provider's errors.
+// It returns ErrPaymentMismatch for a payment of another customer,
+// ErrBillingOff while billing is off, and the Provider's errors.
 func (s *System) ApplyPayment(ctx context.Context, tenant shared.TenantID, asaasID string) (Outcome, error) {
 	if err := requireStore(ctx, tenant); err != nil {
 		return "", err
+	}
+	if !s.d.Enabled {
+		return "", ErrBillingOff // a System built with billing off has no Provider
 	}
 	pp, err := s.d.Provider.GetPayment(ctx, asaasID)
 	if err != nil {

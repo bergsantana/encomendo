@@ -92,6 +92,10 @@ type Repository interface {
 	// id, and reports false, writing nothing, when it already was: each is
 	// sent once (billing_notices). Only the system scope may.
 	RecordNotice(ctx context.Context, tenant shared.TenantID, id shared.ID, kind NoticeKind, day shared.CivilDate) (bool, error)
+	// NoticeSent reports whether the e-mail kind about day was recorded:
+	// the worker's e-mails of events, which record theirs only once sent,
+	// read it first. Only the system scope may.
+	NoticeSent(ctx context.Context, tenant shared.TenantID, kind NoticeKind, day shared.CivilDate) (bool, error)
 }
 
 // InboxEvent is one stored event of the parent account's webhook: only

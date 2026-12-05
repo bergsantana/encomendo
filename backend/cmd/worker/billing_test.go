@@ -11,16 +11,18 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
 )
 
-// With BILLING_ENABLED off the worker builds nothing of billing and every
-// gated context asks inproc.BillingOff (ADR 0049 C16). On, the plan is
+// With BILLING_ENABLED off every gated context asks inproc.BillingOff (ADR
+// 0049 C16) and the System, with no Asaas, only makes the new stores'
+// subscription rows (C26); the loop does not run. On, the plan is
 // app/billing's and the store page's store_plan(), and the System the
 // billing loop runs is built; a setting the domain refuses stops the start.
 func TestBuildBilling(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	side, err := buildBilling(config.Billing{}, workerPorts{}, log)
-	if err != nil || side.system != nil {
-		t.Fatalf("off: %+v, %v; want no system", side, err)
+	off := workerPorts{tx: &postgres.TxManager{}, clock: system.NewClock(), ids: system.NewIDs()}
+	side, err := buildBilling(config.Billing{}, off, log)
+	if err != nil || side.system == nil || side.enabled {
+		t.Fatalf("off: %+v, %v; want a System for the new stores, billing off", side, err)
 	}
 	if _, off := side.plan.(inproc.BillingOff); !off {
 		t.Errorf("off: plan = %T, want inproc.BillingOff", side.plan)
@@ -40,7 +42,7 @@ func TestBuildBilling(t *testing.T) {
 	// No connection is opened while wiring.
 	ports := workerPorts{tx: &postgres.TxManager{}, clock: system.NewClock(), ids: system.NewIDs()}
 	side, err = buildBilling(cfg.Billing, ports, log)
-	if err != nil || side.system == nil {
+	if err != nil || side.system == nil || !side.enabled {
 		t.Fatalf("on: %+v, %v", side, err)
 	}
 	if _, wired := side.plan.(billingPlans); !wired {

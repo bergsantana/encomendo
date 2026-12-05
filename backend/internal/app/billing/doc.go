@@ -13,7 +13,13 @@
 //   - System, for cmd/worker in a store's system scope: CreateSubscription
 //     (C26), Advance (the dated steps and the payments' read-back),
 //     Reconcile (C22, from billing.subscription_changed), ApplyEvents (the
-//     webhook inbox), Remind (the dated e-mails) and EnsureWebhook.
+//     webhook inbox), Remind (the dated e-mails) and EnsureWebhook. With
+//     billing off it needs no Asaas, and only CreateSubscription acts.
+//
+// Notices, for the worker's outbox relay, e-mails the store's Donos from
+// the events billing publishes (the design document's "E-mails to the
+// Dono"), once each per store, kind and day (billing_notices), through the
+// Mailer and OwnerRecipients ports; never with the Dados de cobrança.
 //
 // Rules this package keeps for its adapters and callers:
 //   - a staff request writes the subscription and at most one new open

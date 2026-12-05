@@ -288,8 +288,20 @@ var subscriptionCases = []contractCase{
 		}
 	}},
 	{"notices are recorded once, by the system", func(t *testing.T, h Harness) {
-		s := h.NewStore(t)
+		s, other := h.NewStore(t), h.NewStore(t)
 		d := day(t, "2027-03-20")
+		sent := func(scope appshared.Scope, tenant shared.TenantID, kind appbilling.NoticeKind, on shared.CivilDate) bool {
+			var got bool
+			must(t, h, scope, func(ctx context.Context) error {
+				var err error
+				got, err = h.Repo.NoticeSent(ctx, tenant, kind, on)
+				return err
+			})
+			return got
+		}
+		if sent(s.System(), s.Tenant, appbilling.NoticeTrialEndsTomorrow, d) {
+			t.Error("a notice never recorded reads as sent")
+		}
 		for i, want := range []bool{true, false} {
 			must(t, h, s.System(), func(ctx context.Context) error {
 				fresh, err := h.Repo.RecordNotice(ctx, s.Tenant, h.NewID(), appbilling.NoticeTrialEndsTomorrow, d)
@@ -299,8 +311,20 @@ var subscriptionCases = []contractCase{
 				return err
 			})
 		}
+		if !sent(s.System(), s.Tenant, appbilling.NoticeTrialEndsTomorrow, d) {
+			t.Error("the recorded notice reads as not sent")
+		}
+		// Another kind, another day and another store's notice are their own.
+		if sent(s.System(), s.Tenant, appbilling.NoticePastDue, d) || sent(s.System(), s.Tenant, appbilling.NoticeTrialEndsTomorrow, d.AddDays(1)) ||
+			sent(other.System(), other.Tenant, appbilling.NoticeTrialEndsTomorrow, d) {
+			t.Error("a notice reads as sent for another kind, day or store")
+		}
 		refused(t, h, s.Staff(), "staff record a notice", func(ctx context.Context) error {
 			_, err := h.Repo.RecordNotice(ctx, s.Tenant, h.NewID(), appbilling.NoticePastDue, d)
+			return err
+		})
+		refused(t, h, s.Staff(), "staff read a notice", func(ctx context.Context) error {
+			_, err := h.Repo.NoticeSent(ctx, s.Tenant, appbilling.NoticeTrialEndsTomorrow, d)
 			return err
 		})
 	}},

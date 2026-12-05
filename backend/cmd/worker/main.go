@@ -44,7 +44,18 @@
 //     quality); with Campanhas de WhatsApp served too (META_WHATSAPP_CONFIG_ID;
 //     ADR 0043, phase 5), each store's sending campaign goes on from 9h to
 //     20h in its time zone within Meta's limit, and once a day, with the
-//     purges, each WhatsApp account is read from Meta again.
+//     purges, each WhatsApp account is read from Meta again;
+//   - with BILLING_ENABLED on (ADR 0049 section 11), on a loop of its own:
+//     the parent account's webhook registered at start, every
+//     OUTBOX_INTERVAL the billing webhook inbox, every 15 minutes Advance
+//     for the stores whose next billing step is due (trials started from
+//     BILLING_LIVE_SINCE included), and daily at 09:00 in Brazil's time the
+//     dated e-mails (Remind). Among the relay's handlers, whatever the
+//     switch says: each new store's subscription row
+//     (tenancy.tenant_created, C26), Reconcile (billing.subscription_changed,
+//     C22) and the e-mails to the Dono, once each (billing_notices). The
+//     Asaas jobs above keep the unpaid stores, so a client's payment
+//     confirmed after the store stopped paying is still credited (C27).
 package main
 
 import (
@@ -144,8 +155,9 @@ type workerDeps struct {
 }
 
 // buildWorker wires the daily check, the relay and its handlers, the
-// purges and, with Asaas on, the payment jobs over the application role's
-// connection, and the store lists over the platform role's.
+// purges and, with their switches on, the Asaas, Melhor Envio, Meta and
+// billing jobs over the application role's connection, and the store lists
+// over the platform role's.
 func buildWorker(d workerDeps) (worker, error) {
 	docs, err := secretbox.New(d.cfg.PersonalDataKeys.Keys(), d.cfg.PersonalDataKeys.CurrentID())
 	if err != nil {
@@ -159,7 +171,7 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	ports, err := portsWithBilling(d, docs)
+	ports, billing, err := portsWithBilling(d, docs)
 	if err != nil {
 		return worker{}, err
 	}
@@ -175,12 +187,8 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	if d.cfg.Shipping.Enabled {
-		svc, err := buildShipping(d.cfg.Shipping, ports, d.cache, d.log)
-		if err != nil {
-			return worker{}, err
-		}
-		w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
+	if err := d.addShipping(ports, stores, &w); err != nil {
+		return worker{}, err
 	}
 	campaigns, err := addCampaigns(d, ports, &w)
 	if err != nil {
@@ -192,6 +200,9 @@ func buildWorker(d workerDeps) (worker, error) {
 	}
 	consumers := handlers(notices, orders, charges)
 	maps.Copy(consumers, planHandlers(meta.ads, campaigns))
+	if err := d.addBilling(ports, billing, &w, consumers); err != nil {
+		return worker{}, err
+	}
 	relays, err := buildRelay(d, ports, consumers)
 	if err != nil {
 		return worker{}, err
@@ -217,6 +228,20 @@ func (d workerDeps) addPayments(ports workerPorts, orders *apporder.System, stor
 	w.checkouts.charges = svc
 	w.payments = &paymentJobs{stores: stores, inbox: inbox, charges: svc, clock: ports.clock, log: d.log}
 	return svc, nil
+}
+
+// addShipping gives w, with MELHOR_ENVIO_ENABLED on, its Melhor Envio
+// jobs (ADR 0038).
+func (d workerDeps) addShipping(ports workerPorts, stores *postgres.PlatformStores, w *worker) error {
+	if !d.cfg.Shipping.Enabled {
+		return nil
+	}
+	svc, err := buildShipping(d.cfg.Shipping, ports, d.cache, d.log)
+	if err != nil {
+		return err
+	}
+	w.shipping = &shippingJobs{stores: stores, system: svc, clock: ports.clock, log: d.log}
+	return nil
 }
 
 // addPurgers gives w its retention purges, run after each store's daily
@@ -399,6 +424,8 @@ type worker struct {
 	measuring *measuringJobs
 	// campaigns is nil unless Campanhas de WhatsApp are served.
 	campaigns *campaignJobs
+	// billing is the billing loop; nil while BILLING_ENABLED is off.
+	billing *billingJobs
 	// checkouts expires the unpaid checkouts Asaas can't check (ADR 0046);
 	// nil in tests that do not need it.
 	checkouts *checkoutJobs
@@ -430,6 +457,9 @@ func (w worker) loop(ctx context.Context, daily, relayEvery time.Duration) error
 	}
 	if w.campaigns != nil {
 		g.Go(func() error { return w.campaigns.loop(ctx, relayEvery) })
+	}
+	if w.billing != nil {
+		g.Go(func() error { return w.billing.loop(ctx, relayEvery) })
 	}
 	err := g.Wait()
 	w.log.Info("worker stopped")

@@ -65,14 +65,20 @@ type dep struct {
 	missing bool
 }
 
+// missing names the first dependency d lacks. A System with billing off
+// runs only CreateSubscription (C26), so it needs no Asaas: Provider,
+// FallbackRates, Inbox and Parse are required only with billing on.
 func (d Deps) missing(system bool) error {
 	checks := []dep{
-		{"Repo", d.Repo == nil}, {"Provider", d.Provider == nil}, {"Tx", d.Tx == nil}, {"Clock", d.Clock == nil},
-		{"IDs", d.IDs == nil}, {"Events", d.Events == nil}, {"FallbackRates", len(d.FallbackRates.Bands()) == 0},
+		{"Repo", d.Repo == nil}, {"Tx", d.Tx == nil}, {"Clock", d.Clock == nil},
+		{"IDs", d.IDs == nil}, {"Events", d.Events == nil},
 	}
-	if system {
+	if d.Enabled || !system {
+		checks = append(checks, dep{"Provider", d.Provider == nil}, dep{"FallbackRates", len(d.FallbackRates.Bands()) == 0})
+	}
+	if system && d.Enabled {
 		checks = append(checks, dep{"Inbox", d.Inbox == nil}, dep{"Parse", d.Parse == nil})
-	} else {
+	} else if !system {
 		checks = append(checks, dep{"Idempotency", d.Idempotency == nil})
 	}
 	for _, c := range checks {
@@ -232,7 +238,8 @@ func (s *Service) staff(ctx context.Context, perm identity.Permission) (shared.P
 type System struct{ core }
 
 // NewSystem returns a System over d, or an error naming the first
-// dependency missing.
+// dependency missing. With d.Enabled false it needs only Repo, Tx, Clock,
+// IDs and Events: every step but CreateSubscription then does nothing.
 func NewSystem(d Deps) (*System, error) {
 	if err := d.missing(true); err != nil {
 		return nil, err

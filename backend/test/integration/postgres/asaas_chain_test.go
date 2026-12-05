@@ -31,6 +31,7 @@ import (
 	sharedfake "github.com/bergsantana/encomendo/backend/internal/app/shared/fake"
 	apptenancy "github.com/bergsantana/encomendo/backend/internal/app/tenancy"
 	"github.com/bergsantana/encomendo/backend/internal/domain/charge"
+	"github.com/bergsantana/encomendo/backend/internal/domain/order"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 	"github.com/bergsantana/encomendo/backend/internal/platform/config"
 	"github.com/bergsantana/encomendo/backend/test/integration/pgtest"
@@ -185,14 +186,15 @@ func openPlatform(t *testing.T) *postgres.DB {
 
 // TestPlatformStores_AsaasLists: the platform role lists the stores with a
 // webhook event due (not one waiting for its retry, processed or given up
-// on) and the stores with an account and whether it is approved; a
-// suspended store is in neither.
+// on) and the stores with an account and whether it is approved; an unpaid
+// store is in both, for its clients' payments in flight (ADR 0049 C27), and
+// a suspended store is in neither.
 func TestPlatformStores_AsaasLists(t *testing.T) {
 	t.Parallel()
 	w := newStoreWorld(t)
-	waiting, suspended := w.seed.Tenant(w.seed.User()), w.seed.Tenant(w.seed.User())
+	waiting, suspended, unpaid := w.seed.Tenant(w.seed.User()), w.seed.Tenant(w.seed.User()), w.seed.Tenant(w.seed.User())
 	db := w.seed.DB()
-	for _, tenant := range []shared.TenantID{w.tenant, waiting, suspended} {
+	for _, tenant := range []shared.TenantID{w.tenant, waiting, suspended, unpaid} {
 		webhookAccount(t, w, tenant)
 		if _, err := db.ExecContext(t.Context(), `INSERT INTO charge_events (tenant_id, id, provider_event_id, event_type, body)
 			VALUES ($1, gen_random_uuid(), 'evt_1', 'PAYMENT_RECEIVED', '{}')`, tenant.String()); err != nil {
@@ -210,6 +212,9 @@ func TestPlatformStores_AsaasLists(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `UPDATE tenants SET status = 'suspended' WHERE id = $1`, suspended.String()); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, unpaid.String()); err != nil {
+		t.Fatal(err)
+	}
 	stores := postgres.NewPlatformStores(openPlatform(t))
 	due, err := stores.WithDueChargeEvents(t.Context(), time.Now())
 	if err != nil {
@@ -223,8 +228,8 @@ func TestPlatformStores_AsaasLists(t *testing.T) {
 		}
 		return false
 	}
-	if !has(due, w.tenant) || has(due, waiting) || has(due, suspended) {
-		t.Errorf("due = %v; want the store, not the one waiting nor the suspended one", due)
+	if !has(due, w.tenant) || !has(due, unpaid) || has(due, waiting) || has(due, suspended) {
+		t.Errorf("due = %v; want the store and the unpaid one, not the one waiting nor the suspended one", due)
 	}
 	if later, err := stores.WithDueChargeEvents(t.Context(), time.Now().Add(2*time.Hour)); err != nil || !has(later, waiting) {
 		t.Errorf("after its retry time the store waiting is due: %v, %v", later, err)
@@ -242,6 +247,9 @@ func TestPlatformStores_AsaasLists(t *testing.T) {
 	}
 	if approved, ok := got[waiting]; !ok || approved {
 		t.Errorf("the store under review = %v, %v", approved, ok)
+	}
+	if approved, ok := got[unpaid]; !ok || !approved {
+		t.Errorf("the unpaid store = %v, %v; want it listed, approved", approved, ok)
 	}
 	if _, ok := got[suspended]; ok {
 		t.Error("a suspended store is listed")
@@ -373,20 +381,13 @@ func (c *chain) process(t *testing.T, w *storeWorld) appcharge.InboxRun {
 	return run
 }
 
-// TestAsaasChain_AWebhookRecordsTheSinal runs the whole path of ADR 0039
-// section 5 on Postgres: the owner opens the account at a fake Asaas, which
-// registers the store's webhook; Asaas approves it and its webhook goes
-// through the handler into the inbox, and the worker reads the account
-// back; the client pays the sinal by Pix on the store page; Asaas's payment
-// webhook is stored once, even redelivered, and the worker reads the
-// payment back with the store's key and records it on the order as the
-// system, which releases the order. A store whose token is not the
-// account's gets nothing into the inbox.
-func TestAsaasChain_AWebhookRecordsTheSinal(t *testing.T) {
-	t.Parallel()
-	w := newStoreWorld(t)
-	c := newChain(t, w)
-	placed := placeCatalogOrder(t, w, true)
+// pixOnTheStorePage runs the chain up to a client's Pix shown on the store
+// page: the owner opens the account at the fake Asaas, Asaas approves it
+// and the worker reads it back, and the client asks for the sinal by Pix.
+// It returns the order, the Pix and the account's webhook token.
+func pixOnTheStorePage(t *testing.T, w *storeWorld, c *chain) (placed *order.Order, pix appcharge.PixView, webhookToken string) {
+	t.Helper()
+	placed = placeCatalogOrder(t, w, true)
 	token := sharedSecret(t)
 	hash := token.Hash()
 	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE orders SET tracking_token_hash = $2 WHERE id = $1`,
@@ -430,9 +431,9 @@ func TestAsaasChain_AWebhookRecordsTheSinal(t *testing.T) {
 		t.Fatalf("account state = %q, %v; want approved by the worker's read-back", state, err)
 	}
 
-	// The client pays the sinal by Pix; Asaas sends its webhook, twice.
+	// The client asks for the sinal by Pix.
 	page := appshared.WithScope(context.Background(), appshared.Scope{TenantID: w.tenant, Store: true})
-	pix, err := c.svc.Storefront().PayPix(page, appcharge.PixInput{
+	pix, err = c.svc.Storefront().PayPix(page, appcharge.PixInput{
 		Token: token, Payer: appcharge.Payer{Name: "Maria Souza", CPFCNPJ: appcharge.NewSecret("249.715.637-92"), Email: "maria@example.com"},
 	})
 	if err != nil || pix.Payload == "" || pix.Amount != placed.DepositDue() {
@@ -442,6 +443,24 @@ func TestAsaasChain_AWebhookRecordsTheSinal(t *testing.T) {
 	if len(payments) != 1 {
 		t.Fatalf("Asaas payments = %+v", payments)
 	}
+	return placed, pix, accounts[0].WebhookToken
+}
+
+// TestAsaasChain_AWebhookRecordsTheSinal runs the whole path of ADR 0039
+// section 5 on Postgres: the owner opens the account at a fake Asaas, which
+// registers the store's webhook; Asaas approves it and its webhook goes
+// through the handler into the inbox, and the worker reads the account
+// back; the client pays the sinal by Pix on the store page; Asaas's payment
+// webhook is stored once, even redelivered, and the worker reads the
+// payment back with the store's key and records it on the order as the
+// system, which releases the order. A store whose token is not the
+// account's gets nothing into the inbox.
+func TestAsaasChain_AWebhookRecordsTheSinal(t *testing.T) {
+	t.Parallel()
+	w := newStoreWorld(t)
+	c := newChain(t, w)
+	placed, pix, webhookToken := pixOnTheStorePage(t, w, c)
+	payments := c.asaas.Payments()
 	if err := c.asaas.Pay(payments[0].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +473,7 @@ func TestAsaasChain_AWebhookRecordsTheSinal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set(handler.HeaderAsaasToken, accounts[0].WebhookToken)
+	req.Header.Set(handler.HeaderAsaasToken, webhookToken)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil || res.StatusCode != http.StatusOK {
 		t.Fatalf("the redelivery: %v, %v", res, err)
@@ -510,6 +529,51 @@ func TestAsaasChain_AWebhookRecordsTheSinal(t *testing.T) {
 		if id == w.tenant {
 			t.Error("the store is still due after its events were processed")
 		}
+	}
+	if left, err := c.svc.Unsettled(systemContext(t, w.tenant), w.tenant, time.Now().Add(time.Hour), 10); err != nil || len(left) != 0 {
+		t.Errorf("unsettled after the payment = %v, %v", left, err)
+	}
+}
+
+// TestAsaasChain_AnUnpaidStoreStillCreditsTheClient: a client's Pix shown
+// before the store stopped paying Encomendo, paid after it became unpaid
+// (ADR 0049 section 8), is still read back by the worker and credited to
+// the order, since it is the client's money (C27). That an unpaid store
+// takes no new Pix is 0046's (test/integration/rls).
+func TestAsaasChain_AnUnpaidStoreStillCreditsTheClient(t *testing.T) {
+	t.Parallel()
+	w := newStoreWorld(t)
+	c := newChain(t, w)
+	placed, pix, _ := pixOnTheStorePage(t, w, c)
+	if _, err := w.seed.DB().ExecContext(t.Context(), `UPDATE tenants SET status = 'unpaid' WHERE id = $1`, w.tenant.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.asaas.Pay(c.asaas.Payments()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if run := c.process(t, w); run.Processed != 1 {
+		t.Fatalf("the payment event: %+v", run)
+	}
+	var paid int64
+	var attempt string
+	if err := w.seed.DB().QueryRowContext(t.Context(), `SELECT amount_cents, charge_attempt_id::text FROM payments WHERE order_id = $1`,
+		placed.ID().String()).Scan(&paid, &attempt); err != nil {
+		t.Fatalf("the order payment: %v", err)
+	}
+	if paid != placed.DepositDue().Cents() || attempt != pix.Attempt.String() {
+		t.Errorf("payment = %d for attempt %s; want the sinal of the Pix attempt", paid, attempt)
+	}
+	// The read-back of lost webhooks lists it too, and finds nothing left.
+	accounts, err := c.stores.WithPaymentAccount(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for _, a := range accounts {
+		listed = listed || (a.Tenant == w.tenant && a.Approved)
+	}
+	if !listed {
+		t.Errorf("the unpaid store is not among the accounts the worker reads back: %+v", accounts)
 	}
 	if left, err := c.svc.Unsettled(systemContext(t, w.tenant), w.tenant, time.Now().Add(time.Hour), 10); err != nil || len(left) != 0 {
 		t.Errorf("unsettled after the payment = %v, %v", left, err)

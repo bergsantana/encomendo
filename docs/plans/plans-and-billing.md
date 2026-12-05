@@ -138,6 +138,8 @@ The design is ADR 0049. The screens and their pt-BR copy are in `docs/product/de
    - An outbox consumer of `tenancy.tenant_created` that inserts `billing.New`'s subscription in the store's system scope (C26), idempotent on the store's unique row.
    - The e-mail templates, including the trial e-mails that say "Básico mensal" when nothing was chosen, and the cancel e-mails.
    - Tests: `cmd/worker/main_test.go` (schedule and deadline); each e-mail once (`billing_notices`).
+   - Also (decided while building, ADR 0049 C27 and section 11): the Asaas jobs keep the unpaid stores, so a client's payment confirmed after the store went unpaid is still credited; `deploy/docker-compose.prod.yml` passes the `ASAAS_*` and `BILLING_*` variables to the api and the worker; the contract cases of `ads.paused_for` and the plan's cancel reasons left by PR 8.
+   - **Built** on `feat/billing-worker`. Hand-off to PR 10: the e-mails link to `/configuracoes/plano`, so the web's `plan` route should live there (or `appbilling.PlanPath` changes with it).
 
 10. **S — web: Configurações › Plano.**
     - The API client and types; `storeFeatures` (`loadPlan`, `planIncludes`, a 404 meaning everything included); the menu gating.
