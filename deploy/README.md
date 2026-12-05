@@ -11,6 +11,7 @@ Docker Compose for development and production. Decision: `docs/adr/0007-compose-
 | `web.dev.Dockerfile` | Vite dev servers for development. |
 | `web/nginx.conf.template` | nginx config for the web image; `ADMIN_HOST`, `BASE_DOMAIN` and `STORAGE_HOST` are filled in at start. |
 | `web/test/run.sh`, `caddy/test/run.sh` | Docker-only checks of nginx (SSI head, Referrer-Policy, CSP, log masks) and of Caddy (module, Caddyfile, log filter). |
+| `sandbox/test/run.sh` | Renders the local stacks (stack, dev, sandbox) and checks that each admin origin may upload photos to Silo (`MINIO_API_CORS_ALLOW_ORIGIN`). Starts nothing. |
 | `caddy/Caddyfile` | TLS and reverse proxy in production: the admin and API hosts, and the store pages' wildcard. |
 | `postgres/` | `init.sql` (dev roles), `init-prod.sh` (prod roles from env), `database.sqlinc` (shared grants). |
 | `postgres/Dockerfile` | Production Postgres: Debian 17 plus WAL-G, with WAL archiving on (`postgresql.backup.conf`), and the `backup` sidecar's scripts. Published as `{IMAGE_REPO}/postgres` by `release.yml` once the workflow PR for it has merged. |
@@ -88,6 +89,7 @@ Anúncios na Meta (ADR 0043) runs against `cmd/fakemeta`, an in-memory fake of M
 
   Melhor Envio never calls that address; it sends the owner's browser there.
   - `localtest.me` is public DNS whose every name answers 127.0.0.1, so the browser stays on this machine. Its owner could point it elsewhere, which is acceptable for sandbox data only: never use this setup with a production app.
+  - Photos upload from that origin too: the overlay adds `https://admin.localtest.me` to Silo's CORS origins (`deploy/sandbox/test/run.sh` checks it). Recreate `minio` after changing it.
 - **Trust the local CA once.** Its key stays in the `sandbox-caddy` volume, so the CA is the same on every run. From WSL, with the stack up (Chrome and Edge read the Windows store; restart the browser afterwards):
 
   ```bash

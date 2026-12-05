@@ -41,6 +41,13 @@ services:
   worker:
     environment: *melhorenvio-sandbox
 
+  # The admin uploads photos straight to the bucket (ADR 0028), so its https
+  # origin joins the base file's list; an overlay replaces the whole value.
+  # deploy/sandbox/test/run.sh keeps the two in step.
+  minio:
+    environment:
+      MINIO_API_CORS_ALLOW_ORIGIN: http://admin.localhost:${WEB_PORT:-8080},http://localhost:${ADMIN_PORT:-5173},https://admin.localtest.me
+
   admin-https:
     image: caddy:2.11-alpine
     ports:
