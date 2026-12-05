@@ -492,19 +492,15 @@ func (s *Service) AcceptTerms(ctx context.Context, version int) (AccountView, er
 func (s *Service) saveAccount(ctx context.Context, tenant shared.TenantID, change func(context.Context, *charge.Account) error) (AccountView, error) {
 	var (
 		out   *charge.Account
-		key   Secret
 		facts StoreFacts
 	)
 	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		a, sec, err := s.d.Accounts.ByTenant(ctx, tenant)
+		a, _, err := s.d.Accounts.ByTenant(ctx, tenant)
 		if err != nil {
 			return err
 		}
 		if facts, err = s.d.Store.Facts(ctx); err != nil {
 			return fmt.Errorf("read the store: %w", err)
-		}
-		if key, err = s.openKey(tenant, a, sec); err != nil {
-			return err
 		}
 		out = a
 		switch err := change(ctx, a); {
@@ -521,7 +517,13 @@ func (s *Service) saveAccount(ctx context.Context, tenant shared.TenantID, chang
 	if err != nil {
 		return AccountView{}, err
 	}
-	return s.enrich(ctx, tenant, out, key, facts.FeeRate), nil
+	// The key only enriches the answer, after the write: a vault that cannot
+	// open it never undoes or fails a saved change, it answers the plain view.
+	acc, key, err := s.keyOf(ctx, tenant)
+	if err != nil {
+		return s.accountView(out, facts.FeeRate), nil //nolint:nilerr // the write committed; only the enrichment is lost
+	}
+	return s.enrich(ctx, tenant, acc, key, facts.FeeRate), nil
 }
 
 // MonthFees returns the Taxa do Encomendo per month for the last months

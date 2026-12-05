@@ -80,6 +80,17 @@ func TestPayments_AnticipationPayer(t *testing.T) {
 			t.Errorf("%s: %d %s", bad, rec.Code, rec.Body.String())
 		}
 	}
+	// A missing or unknown payer names the request's own key, as openapi.yaml says.
+	for _, bad := range []string{`{"payer":"bank"}`, `{}`} {
+		rec := f.asOwner("PUT", payerPath, bad, keyHeader, "kf-"+bad)
+		var p respond.Problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Errors) == 0 || p.Errors[0].Field != "payer" {
+			t.Errorf("%s: errors = %+v, want the field payer", bad, p.Errors)
+		}
+	}
 	for _, role := range []shared.Role{shared.RoleAdmin, shared.RoleStaff, shared.RoleViewer} {
 		if rec := f.as(role, "PUT", payerPath, `{"payer":"store"}`, keyHeader, "k-2"); rec.Code != 403 || code(t, rec) != respond.CodeForbidden {
 			t.Errorf("%s: %d %s", role, rec.Code, rec.Body.String())

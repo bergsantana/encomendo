@@ -107,11 +107,14 @@ type AnticipationPayerRequest struct {
 }
 
 // Input returns who pays anticipation with the Idempotency-Key, or a
-// ValidationError naming payer. An unknown value is the use case's to
-// refuse.
+// ValidationError naming payer, the request's own key, for a missing or
+// unknown value (the use case refuses an unknown one again).
 func (r AnticipationPayerRequest) Input(key appshared.IdempotencyKey) (appcharge.AnticipationPayerInput, error) {
 	var f fields
 	payer := charge.AnticipationPayer(need(&f, r.Payer, "payer"))
+	if r.Payer != nil && !payer.Valid() {
+		f.add("payer", "Escolha quem paga a taxa de antecipação.")
+	}
 	return appcharge.AnticipationPayerInput{Payer: payer, Key: key}, f.err()
 }
 
