@@ -2,14 +2,17 @@
 /**
  * OrderFormView is "Novo pedido" and "Alterar pedido P-0231" (the same form
  * on two addresses). It composes the customer, the lines, "Entrega" and
- * "Valores", and "Resumo", which is only what the quote answered. Saving a
+ * "Valores", each its own sheet (admin v2), and "Resumo", which is only what
+ * the quote answered. "Resumo", the approval and the buttons are the review
+ * column: sticky beside the sheets on a wide screen, after them on a narrow
+ * one, so the summary always comes before the action that commits the order. Saving a
  * new order ends in "Pedido P-0231 criado." with the tracking link and
  * "Enviar pelo WhatsApp"; changing a paid order asks for "O cliente aprovou a
  * mudança" first. Leaving with edits asks "Descartar as alterações?". With
  * `?interessado={id}` ("Criar pedido" on an Interessado, ADR 0043) it says
  * whom the order is for and starts "Novo cliente" with their name and WhatsApp.
  */
-import { BaseButton, PageHeader } from '@encomendo/ui'
+import { BaseButton, PageHeader, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from 'vue-router'
@@ -282,198 +285,205 @@ function quotedLine(index: number) {
         @discard="settle(true)"
       />
 
-      <p
-        v-if="needsApproval"
-        class="notice"
-      >
-        Este pedido já tem pagamento. Combine a mudança com o cliente antes de salvar.
-      </p>
-
-      <div
-        v-if="formError"
-        class="alert"
-        role="alert"
-      >
-        <p>{{ formError }}</p>
-        <BaseButton
-          v-if="conflict"
-          @click="store.reload()"
-        >
-          Recarregar
-        </BaseButton>
-      </div>
-
-      <p
-        v-if="lead"
-        class="notice"
-      >
-        Pedido para o interessado {{ lead.name }}.{{ lead.status === 'converted' ? '' : ' Ao salvar, ele passa para Virou pedido.' }}
-      </p>
-      <p
-        v-if="leadError"
-        role="alert"
-        class="error"
-      >
-        {{ leadError }}
-      </p>
-
-      <CustomerPicker
-        v-model:document="orderDocument"
-        :chosen="customer ?? newCustomer"
-        :prefill="prefill"
-        :chosen-document="chosenDocument"
-        :asks-document="needsDocument"
-        :document-error="documentFieldError"
-        :locked="changing"
-        :results="customerResults"
-        :searching="customerSearching"
-        :error="customerError"
-        :field-errors="customerFieldErrors"
-        :order-error="fieldErrors.customer ?? null"
-        @search="store.searchCustomers($event)"
-        @choose="store.chooseCustomer($event)"
-        @clear="store.clearCustomer()"
-        @create="(name, phone, document) => store.useNewCustomer(name, phone, document)"
-      />
-
-      <section
-        class="lines"
-        aria-labelledby="items-heading"
-      >
-        <h2 id="items-heading">
-          Itens
-        </h2>
+      <!-- The groups, in the order the order is built: customer, items, delivery, terms. -->
+      <div class="form__groups">
         <p
-          v-if="fieldErrors.lines"
+          v-if="needsApproval"
+          class="notice"
+        >
+          Este pedido já tem pagamento. Combine a mudança com o cliente antes de salvar.
+        </p>
+
+        <p
+          v-if="lead"
+          class="notice"
+        >
+          Pedido para o interessado {{ lead.name }}.{{ lead.status === 'converted' ? '' : ' Ao salvar, ele passa para Virou pedido.' }}
+        </p>
+        <p
+          v-if="leadError"
+          role="alert"
           class="error"
         >
-          {{ fieldErrors.lines }}
+          {{ leadError }}
         </p>
-        <ul
-          v-if="draft.lines.length > 0"
-          class="line-list"
+
+        <CustomerPicker
+          v-model:document="orderDocument"
+          :chosen="customer ?? newCustomer"
+          :prefill="prefill"
+          :chosen-document="chosenDocument"
+          :asks-document="needsDocument"
+          :document-error="documentFieldError"
+          :locked="changing"
+          :results="customerResults"
+          :searching="customerSearching"
+          :error="customerError"
+          :field-errors="customerFieldErrors"
+          :order-error="fieldErrors.customer ?? null"
+          @search="store.searchCustomers($event)"
+          @choose="store.chooseCustomer($event)"
+          @clear="store.clearCustomer()"
+          @create="(name, phone, document) => store.useNewCustomer(name, phone, document)"
+        />
+
+        <PageSection
+          class="lines"
+          title="Itens"
+          surface
         >
-          <LineEditor
-            v-for="(line, index) in draft.lines"
-            :key="line.key"
-            :line="line"
-            :kit="kits[line.catalogId]"
-            :items="items"
-            :quoted="quotedLine(index)"
-            :errors="fieldErrors"
-            :archived-names="archivedNames"
-            @quantity="line.quantity = $event"
-            @swap="(itemId, withItemId) => store.swap(line.key, itemId, withItemId)"
-            @choose="(itemId, option, choiceId) => store.choose(line.key, itemId, option, choiceId)"
-            @remove="store.removeLine(line.key)"
-          />
-        </ul>
-        <div class="buttons">
-          <BaseButton @click="picking = 'kits'">
-            Adicionar kit
-          </BaseButton>
-          <BaseButton @click="picking = 'items'">
-            Adicionar item
+          <p
+            v-if="fieldErrors.lines"
+            class="error"
+          >
+            {{ fieldErrors.lines }}
+          </p>
+          <ul
+            v-if="draft.lines.length > 0"
+            class="line-list"
+          >
+            <LineEditor
+              v-for="(line, index) in draft.lines"
+              :key="line.key"
+              :line="line"
+              :kit="kits[line.catalogId]"
+              :items="items"
+              :quoted="quotedLine(index)"
+              :errors="fieldErrors"
+              :archived-names="archivedNames"
+              @quantity="line.quantity = $event"
+              @swap="(itemId, withItemId) => store.swap(line.key, itemId, withItemId)"
+              @choose="(itemId, option, choiceId) => store.choose(line.key, itemId, option, choiceId)"
+              @remove="store.removeLine(line.key)"
+            />
+          </ul>
+          <div class="buttons">
+            <BaseButton @click="picking = 'kits'">
+              Adicionar kit
+            </BaseButton>
+            <BaseButton @click="picking = 'items'">
+              Adicionar item
+            </BaseButton>
+          </div>
+        </PageSection>
+
+        <TermsFields
+          v-model="draft.terms"
+          :addresses="customer?.addresses ?? []"
+          :can-manage="canManage"
+          :defaults="settings"
+          :errors="fieldErrors"
+        >
+          <template #shipping>
+            <ShippingQuotePanel
+              :quote="shippingQuote"
+              :calculating="shippingCalculating"
+              :error="shippingError"
+              :can-calculate="canCalculateShipping"
+              :picked-id="pick?.optionId ?? null"
+              :chosen-name="shippingName"
+              :adjusted-from="freightAdjustedFrom"
+              :stale="shippingStale"
+              :freight-text="draft.terms.freight"
+              :currency="settings?.currency ?? 'BRL'"
+              :owner="owner"
+              @calculate="store.calculateShipping()"
+              @choose="store.chooseShipping($event)"
+              @keep="store.keepShipping()"
+            />
+          </template>
+        </TermsFields>
+
+        <ChangeSummary
+          v-if="order && needsApproval"
+          :order="order"
+          :quote="quote"
+          :changed="null"
+        />
+      </div>
+
+      <!-- The review and the commit: the quote, the approval and the buttons stay together (sticky beside the groups on a wide screen, after them on a phone). -->
+      <div class="form__review">
+        <p
+          v-if="order && hasOpenCharge"
+          class="open-charge"
+          role="status"
+        >
+          Este pedido tem cobrança aberta. Ao salvar, ela é cancelada e o link para de funcionar.
+        </p>
+        <QuoteSummary
+          :quote="quote"
+          :quoting="quoting"
+          :error="quoteError"
+        />
+
+        <label
+          v-if="needsApproval"
+          class="enc-check approval"
+        >
+          <input
+            v-model="draft.customerApproved"
+            type="checkbox"
+            :aria-invalid="fieldErrors.approval ? 'true' : undefined"
+            :aria-describedby="fieldErrors.approval ? 'approval-error' : undefined"
+          >
+          O cliente aprovou a mudança
+        </label>
+        <p
+          v-if="fieldErrors.approval"
+          id="approval-error"
+          role="alert"
+          class="error"
+        >
+          {{ fieldErrors.approval }}
+        </p>
+
+        <div
+          v-if="formError"
+          class="alert"
+          role="alert"
+        >
+          <p>{{ formError }}</p>
+          <BaseButton
+            v-if="conflict"
+            @click="store.reload()"
+          >
+            Recarregar
           </BaseButton>
         </div>
-      </section>
 
-      <TermsFields
-        v-model="draft.terms"
-        :addresses="customer?.addresses ?? []"
-        :can-manage="canManage"
-        :defaults="settings"
-        :errors="fieldErrors"
-      >
-        <template #shipping>
-          <ShippingQuotePanel
-            :quote="shippingQuote"
-            :calculating="shippingCalculating"
-            :error="shippingError"
-            :can-calculate="canCalculateShipping"
-            :picked-id="pick?.optionId ?? null"
-            :chosen-name="shippingName"
-            :adjusted-from="freightAdjustedFrom"
-            :stale="shippingStale"
-            :freight-text="draft.terms.freight"
-            :currency="settings?.currency ?? 'BRL'"
-            :owner="owner"
-            @calculate="store.calculateShipping()"
-            @choose="store.chooseShipping($event)"
-            @keep="store.keepShipping()"
-          />
-        </template>
-      </TermsFields>
-
-      <p
-        v-if="order && hasOpenCharge"
-        class="open-charge"
-        role="status"
-      >
-        Este pedido tem cobrança aberta. Ao salvar, ela é cancelada e o link para de funcionar.
-      </p>
-      <QuoteSummary
-        class="form-summary"
-        :quote="quote"
-        :quoting="quoting"
-        :error="quoteError"
-      />
-      <ChangeSummary
-        v-if="order && needsApproval"
-        :order="order"
-        :quote="quote"
-        :changed="null"
-      />
-
-      <label
-        v-if="needsApproval"
-        class="enc-check approval"
-      >
-        <input
-          v-model="draft.customerApproved"
-          type="checkbox"
-          :aria-invalid="fieldErrors.approval ? 'true' : undefined"
-          :aria-describedby="fieldErrors.approval ? 'approval-error' : undefined"
-        >
-        O cliente aprovou a mudança
-      </label>
-      <p
-        v-if="fieldErrors.approval"
-        id="approval-error"
-        role="alert"
-        class="error"
-      >
-        {{ fieldErrors.approval }}
-      </p>
-
-      <div class="buttons actions">
-        <template v-if="changing">
+        <div class="actions">
+          <template v-if="changing">
+            <BaseButton
+              variant="primary"
+              type="submit"
+              :disabled="saving"
+            >
+              Salvar alterações
+            </BaseButton>
+          </template>
+          <template v-else>
+            <BaseButton
+              variant="primary"
+              :disabled="saving"
+              @click="store.save(true)"
+            >
+              Salvar e enviar ao cliente
+            </BaseButton>
+            <BaseButton
+              type="submit"
+              :disabled="saving"
+            >
+              Salvar rascunho
+            </BaseButton>
+          </template>
           <BaseButton
-            variant="primary"
-            type="submit"
-            :disabled="saving"
+            variant="quiet"
+            @click="cancel"
           >
-            Salvar alterações
+            Cancelar
           </BaseButton>
-        </template>
-        <template v-else>
-          <BaseButton
-            type="submit"
-            :disabled="saving"
-          >
-            Salvar rascunho
-          </BaseButton>
-          <BaseButton
-            variant="primary"
-            :disabled="saving"
-            @click="store.save(true)"
-          >
-            Salvar e enviar ao cliente
-          </BaseButton>
-        </template>
-        <BaseButton @click="cancel">
-          Cancelar
-        </BaseButton>
+        </div>
       </div>
     </form>
 
@@ -495,8 +505,8 @@ function quotedLine(index: number) {
 .order-form {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: stretch;
+  gap: var(--enc-space-4);
 }
 .open-charge {
   margin: 0;
@@ -507,35 +517,44 @@ function quotedLine(index: number) {
   color: var(--enc-status-waiting-text);
   font-weight: 600;
 }
-.form,
+/* The form is the groups, then the review: one column in reading order, and two side by side where they fit. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-4);
+  width: 100%;
+}
+.form__groups,
+.form__review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--enc-space-4);
+  min-width: 0;
+}
+/* After creating or changing: one sheet with what happened and what to do next. */
 .done {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 20px;
-  width: 100%;
-}
-.lines {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  gap: var(--enc-space-4);
+  box-sizing: border-box;
   width: 100%;
   max-width: 720px;
+  padding: 19px 21px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
 }
 .line-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--enc-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-h2,
 p {
   margin: 0;
-}
-h2 {
-  font-size: 15px;
 }
 .muted {
   color: var(--enc-ink-secondary);
@@ -546,7 +565,7 @@ h2 {
   font-weight: 600;
 }
 .notice {
-  padding: 8px 12px;
+  padding: var(--enc-space-2) var(--enc-space-3);
   border-radius: var(--enc-radius-card);
   background: var(--enc-status-waiting-fill);
   color: var(--enc-status-waiting-text);
@@ -554,14 +573,21 @@ h2 {
 }
 .alert {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--enc-space-2) var(--enc-space-3);
 }
 .buttons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--enc-space-2);
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--enc-space-2);
 }
 .link-text {
   font-family: var(--enc-font-mono);
@@ -581,52 +607,56 @@ h2 {
 }
 
 /*
- * Desktop: the fields are the left column and "Resumo" is a sticky right one,
- * so the total stays in view while items are added. The summary keeps its
- * place in the DOM (after the fields, before the buttons) and is put in the
- * right column by the grid. It spans as many rows as the form can have (10
- * children at most); the left children carry their own bottom margin because
- * a row gap would also open up the empty rows the span creates.
+ * Where the two columns fit (the 220 px menu takes its share, as on the order
+ * screen): the groups on the left and the review on the right, sticky, so the
+ * total, the sinal and the promised date stay in view while items are added.
+ * The review is after the groups in the DOM, so a stacked screen reads in the
+ * same order.
  */
-@media (min-width: 1024px) {
+@media (min-width: 1101px) {
   .form {
     display: grid;
-    grid-template-columns: minmax(0, 720px) 320px;
-    justify-items: start;
-    column-gap: var(--enc-space-6);
-    row-gap: 0;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: var(--enc-space-5);
+    align-items: start;
   }
-  .form > :not(.form-summary) {
-    grid-column: 1;
-    margin-bottom: 20px;
-  }
-  .form > .form-summary {
-    grid-column: 2;
-    grid-row: 1 / span 10;
+  .form__review {
     position: sticky;
     top: var(--enc-space-5);
-    align-self: start;
-    justify-self: stretch;
-    max-width: none;
+  }
+}
+/* On a short window the review can be taller than the screen: it scrolls with the form, so its buttons are never out of reach. */
+@media (min-width: 1101px) and (max-height: 760px) {
+  .form__review {
+    position: static;
   }
 }
 
-/* Phone: one column, the buttons one under the other and as wide as the screen. */
+/* Between a phone and the two-column layout the buttons sit in a row, not as wide as the screen. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
+
+/* Phone: one column; the done sheet's links fill it. */
 @media (max-width: 640px) {
-  .order-form,
-  .form,
   .done {
     align-items: stretch;
+    padding: 13px 14px;
   }
-  .alert {
-    flex-wrap: wrap;
-  }
-  .actions {
-    flex-direction: column;
-    align-items: stretch;
+  .form,
+  .form__groups,
+  .form__review {
+    gap: var(--enc-space-3);
   }
   .link-button {
     justify-content: center;
+  }
+  .buttons :deep(.enc-button) {
+    flex: 1 1 auto;
   }
 }
 </style>

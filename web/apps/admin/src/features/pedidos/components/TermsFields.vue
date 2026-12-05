@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * TermsFields are "Entrega" and "Valores" of the order form. "Entrega" is
+ * TermsFields are "Entrega" and "Valores" of the order form, each its own
+ * sheet (admin v2; the legend is the sheet's title). "Entrega" is
  * "Retirada na loja" or "Entrega"; a delivery shows "Endereço" (the
  * customer's, or "Novo endereço", which is saved on the customer with the
  * order) and
@@ -49,100 +50,109 @@ function hintDays(days: number | undefined): string | null {
 
 <template>
   <div class="terms">
-    <fieldset>
+    <fieldset class="sheet">
       <legend>Entrega</legend>
-      <label class="enc-check">
-        <input
-          type="radio"
-          name="handover"
-          value="pickup"
-          :checked="terms.handover === 'pickup'"
-          @change="set('handover', 'pickup')"
-        >
-        Retirada na loja
-      </label>
-      <label class="enc-check">
-        <input
-          type="radio"
-          name="handover"
-          value="delivery"
-          :checked="terms.handover === 'delivery'"
-          @change="set('handover', 'delivery')"
-        >
-        Entrega
-      </label>
-
-      <template v-if="terms.handover === 'delivery'">
-        <BaseSelect
-          :model-value="terms.addressId"
-          label="Endereço"
-          :options="addressOptions"
-          :error="errors.address ?? null"
-          @update:model-value="set('addressId', $event)"
-        />
-        <div
-          v-if="terms.addressId === newAddressChoice"
-          class="new-address"
-        >
-          <p
-            v-if="errors.addresses"
-            role="alert"
-            class="error"
-          >
-            {{ errors.addresses }}
-          </p>
-          <AddressFields
-            :model-value="terms.newAddress"
-            :index="0"
-            :errors="errors"
-            @update:model-value="set('newAddress', $event)"
-            @remove="set('addressId', '')"
-          />
+      <div class="fields">
+        <div class="choices">
+          <label class="enc-check">
+            <input
+              type="radio"
+              name="handover"
+              value="pickup"
+              :checked="terms.handover === 'pickup'"
+              @change="set('handover', 'pickup')"
+            >
+            Retirada na loja
+          </label>
+          <label class="enc-check">
+            <input
+              type="radio"
+              name="handover"
+              value="delivery"
+              :checked="terms.handover === 'delivery'"
+              @change="set('handover', 'delivery')"
+            >
+            Entrega
+          </label>
         </div>
-        <slot name="shipping" />
-        <BaseInput
-          :model-value="terms.freight"
-          label="Frete"
-          inputmode="decimal"
-          :error="errors.freight ?? null"
-          @update:model-value="set('freight', $event)"
-        />
-      </template>
+
+        <template v-if="terms.handover === 'delivery'">
+          <BaseSelect
+            :model-value="terms.addressId"
+            label="Endereço"
+            :options="addressOptions"
+            :error="errors.address ?? null"
+            @update:model-value="set('addressId', $event)"
+          />
+          <div
+            v-if="terms.addressId === newAddressChoice"
+            class="new-address"
+          >
+            <p
+              v-if="errors.addresses"
+              role="alert"
+              class="error"
+            >
+              {{ errors.addresses }}
+            </p>
+            <AddressFields
+              :model-value="terms.newAddress"
+              :index="0"
+              :errors="errors"
+              @update:model-value="set('newAddress', $event)"
+              @remove="set('addressId', '')"
+            />
+          </div>
+          <slot name="shipping" />
+          <BaseInput
+            :model-value="terms.freight"
+            label="Frete"
+            inputmode="decimal"
+            :error="errors.freight ?? null"
+            @update:model-value="set('freight', $event)"
+          />
+        </template>
+      </div>
     </fieldset>
 
-    <fieldset v-if="canManage">
+    <fieldset
+      v-if="canManage"
+      class="sheet"
+    >
       <legend>Valores</legend>
-      <BaseInput
-        :model-value="terms.discount"
-        label="Desconto"
-        inputmode="decimal"
-        :error="errors.discount ?? null"
-        @update:model-value="set('discount', $event)"
-      />
-      <BaseInput
-        :model-value="terms.depositPercent"
-        label="Sinal (%)"
-        inputmode="numeric"
-        :hint="defaults === null ? null : `Padrão da loja: ${defaults.depositPercent}%`"
-        :error="errors.depositPercent ?? null"
-        @update:model-value="set('depositPercent', $event)"
-      />
-      <BaseInput
-        :model-value="terms.assemblyDays"
-        :label="`Dias de ${words.assembly}`"
-        inputmode="numeric"
-        :hint="hintDays(defaults?.assemblyDays)"
-        :error="errors.assemblyDays ?? null"
-        @update:model-value="set('assemblyDays', $event)"
-      />
-      <BaseInput
-        :model-value="terms.safetyMarginDays"
-        label="Margem de segurança (dias)"
-        inputmode="numeric"
-        :hint="hintDays(defaults?.safetyMarginDays)"
-        :error="errors.safetyMarginDays ?? null"
-        @update:model-value="set('safetyMarginDays', $event)"
-      />
+      <div class="fields fields--grid">
+        <BaseInput
+          :model-value="terms.discount"
+          label="Desconto"
+          inputmode="decimal"
+          :error="errors.discount ?? null"
+          @update:model-value="set('discount', $event)"
+        />
+        <BaseInput
+          :model-value="terms.depositPercent"
+          label="Sinal (%)"
+          inputmode="numeric"
+          :hint="defaults === null ? null : `Padrão da loja: ${defaults.depositPercent}%`"
+          :error="errors.depositPercent ?? null"
+          @update:model-value="set('depositPercent', $event)"
+        />
+        <BaseInput
+          :model-value="terms.assemblyDays"
+          :label="`Dias de ${words.assembly}`"
+          inputmode="numeric"
+          :hint="hintDays(defaults?.assemblyDays)"
+          :error="errors.assemblyDays ?? null"
+          @update:model-value="set('assemblyDays', $event)"
+        />
+        <BaseInput
+          :model-value="terms.safetyMarginDays"
+          label="Margem de segurança (dias)"
+          inputmode="numeric"
+          :hint="hintDays(defaults?.safetyMarginDays)"
+          :error="errors.safetyMarginDays ?? null"
+          @update:model-value="set('safetyMarginDays', $event)"
+        />
+      </div>
     </fieldset>
   </div>
 </template>
@@ -151,26 +161,54 @@ function hintDays(days: number | undefined): string | null {
 .terms {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--enc-space-4);
 }
-fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 420px;
+/*
+ * Each fieldset is a sheet whose legend is its title. The legend floats to a
+ * full row so it sits inside the padding, not on the border, and the fields
+ * clear it; the fieldset itself stays a block, because a flex fieldset breaks
+ * the legend's placement in some browsers.
+ */
+.sheet {
   min-width: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: 19px 21px;
+  border: 1px solid var(--enc-hairline);
+  border-radius: var(--enc-radius-card);
+  background: var(--enc-surface);
 }
 legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 var(--enc-space-3);
   padding: 0;
+  font-size: var(--enc-text-section, 19px);
   font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  clear: both;
+  gap: var(--enc-space-3);
+  max-width: 520px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--enc-space-1) var(--enc-space-5);
+}
+.fields--grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--enc-space-3) var(--enc-space-4);
 }
 .new-address {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--enc-space-3);
 }
 .error {
   margin: 0;
@@ -179,8 +217,17 @@ legend {
 }
 
 @media (max-width: 640px) {
-  fieldset {
-    max-width: none;
+  .sheet {
+    padding: 13px 14px;
+  }
+  legend {
+    font-size: var(--enc-text-section, 17px);
+  }
+  .choices {
+    flex-direction: column;
+  }
+  .fields--grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * UpcomingList is "Próximas entregas": the active orders by delivery date, in
- * the server's order. The status words come from each order's own workflow
+ * the server's order, on a sheet with "Ver todos os pedidos" at the head's end
+ * (admin v2). The status words come from each order's own workflow
  * and its color from the phase; an alert sits on top of the status. On the
  * phone each order is a compact card (enc-cards--rows).
  */
@@ -19,7 +20,19 @@ defineProps<{
 </script>
 
 <template>
-  <PageSection title="Próximas entregas">
+  <PageSection
+    class="upcoming"
+    title="Próximas entregas"
+    surface
+  >
+    <template #actions>
+      <RouterLink
+        class="all"
+        :to="{ name: 'orders' }"
+      >
+        Ver todos os pedidos
+      </RouterLink>
+    </template>
     <p
       v-if="orders.length === 0"
       class="muted"
@@ -126,13 +139,32 @@ td {
 }
 thead th {
   color: var(--enc-ink-secondary);
+  font-weight: 600;
 }
 tbody th {
   font-weight: 400;
 }
+tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+th:first-child {
+  padding-left: 0;
+}
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+.all {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--enc-control-height);
+  color: var(--enc-ink);
+  font-weight: 600;
+}
 .number {
   color: var(--enc-ink);
   font-weight: 600;
+  white-space: nowrap;
 }
 .status {
   display: inline-flex;
@@ -143,6 +175,18 @@ tbody th {
 
 /* Phone: the cards of enc-cards (tokens.css); the order number is the card's title and a 48 px target. */
 @media (max-width: 640px) {
+  /* The cards are the sheets here, so the section's own sheet steps aside. */
+  .upcoming.enc-section--surface {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  th:first-child,
+  th:last-child,
+  td:last-child {
+    padding: 0;
+  }
   .number {
     display: flex;
     align-items: center;

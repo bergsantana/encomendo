@@ -31,7 +31,7 @@ const late: Today = {
     {
       kind: 'awaiting_deposit',
       days: 3,
-      order: { id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', number: 'P-0231', customer: { id: 'c1', name: 'Ana Souza' }, status: { key: 'rascunho', label: 'Rascunho', phase: 'draft' } },
+      order: { id: '0190f3c4-5e1a-7b2c-8d3e-000000000901', number: 'P-0231', customer: { id: 'c1', name: 'Ana Souza' }, deliveryDate: '2026-12-12', status: { key: 'rascunho', label: 'Rascunho', phase: 'draft' } },
     } as Today['needsYou'][number],
   ],
 }

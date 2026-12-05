@@ -181,12 +181,12 @@ describe('Hoje', () => {
 
     const entries = wrapper.findAll('a.entry')
     expect(entries.map((entry) => plain(entry.text()))).toEqual([
-      'P-0240 João Pereira Atrasada Banco de couro Scrambler está atrasado. Resolver',
-      'P-0231 João Pereira Pode atrasar Escapamento Akrapovic pode atrasar a entrega. Resolver',
-      'P-0250 João Pereira Aguardando o sinal há 4 dias. Abrir pedido',
-      'P-0198 Maria Souza Pronto há 1 dia e ainda não entregue. Abrir pedido',
-      'P-0260 João Pereira Valor a devolver: R$ 250,50. Abrir pedido',
-      'P-0270 João Pereira Pedido da loja, aguardando o sinal. Abrir pedido',
+      'P-0240 João Pereira Atrasada Banco de couro Scrambler está atrasado. Entrega 12/12/2026 Resolver',
+      'P-0231 João Pereira Pode atrasar Escapamento Akrapovic pode atrasar a entrega. Entrega 02/12/2026 Resolver',
+      'P-0250 João Pereira Aguardando o sinal há 4 dias. Entrega 12/12/2026 Abrir pedido',
+      'P-0198 Maria Souza Pronto há 1 dia e ainda não entregue. Entrega 12/12/2026 Abrir pedido',
+      'P-0260 João Pereira Valor a devolver: R$ 250,50. Entrega 12/12/2026 Abrir pedido',
+      'P-0270 João Pereira Pedido da loja, aguardando o sinal. Entrega 12/12/2026 Abrir pedido',
     ])
     expect(entries.map((entry) => entry.attributes('href'))).toEqual([id(203), id(201), id(204), id(202), id(205), id(206)].map((order) => `/pedidos/${order}`))
   })
@@ -227,9 +227,9 @@ describe('Hoje', () => {
     })
 
     expect(wrapper.findAll('a.entry').map((entry) => plain(entry.text()))).toEqual([
-      'P-0300 João Pereira Atrasada 3 itens estão atrasados. Resolver',
-      'P-0301 João Pereira Pode atrasar 2 itens podem atrasar a entrega. Resolver',
-      'P-0301 João Pereira Atrasada Banco está atrasado. Resolver',
+      'P-0300 João Pereira Atrasada 3 itens estão atrasados. Entrega 12/12/2026 Resolver',
+      'P-0301 João Pereira Pode atrasar 2 itens podem atrasar a entrega. Entrega 12/12/2026 Resolver',
+      'P-0301 João Pereira Atrasada Banco está atrasado. Entrega 12/12/2026 Resolver',
     ])
   })
   it('opens the order of a grouped row', async () => {
@@ -276,6 +276,34 @@ describe('Hoje', () => {
 
     expect(wrapper.findAll('a.entry')).toHaveLength(5)
     expect(wrapper.findAll('button').filter((b) => b.text().startsWith('Ver '))).toHaveLength(0)
+  })
+
+  it('starts with the work: "Precisa de você" and "Próximas entregas" come before the summary counts in reading order', async () => {
+    const { wrapper } = await openHoje()
+
+    const html = wrapper.html()
+    expect(html.indexOf('Precisa de você')).toBeLessThan(html.indexOf('Próximas entregas'))
+    expect(html.indexOf('Próximas entregas')).toBeLessThan(html.indexOf('Resumo do dia'))
+    expect(wrapper.get('[aria-label="Resumo do dia"]').findAll('a.card')).toHaveLength(4)
+  })
+
+  it('names the date that matters on every order entry', async () => {
+    const { wrapper } = await openHoje()
+    await showAll(wrapper)
+
+    const dates = wrapper.findAll('a.entry').map((entry) => plain(entry.get('.when').text()))
+    expect(dates).toEqual(['Entrega 12/12/2026', 'Entrega 02/12/2026', 'Entrega 12/12/2026', 'Entrega 12/12/2026', 'Entrega 12/12/2026', 'Entrega 12/12/2026'])
+  })
+
+  it('puts every block on a sheet and "Ver todos os pedidos" in the head of "Próximas entregas"', async () => {
+    const { wrapper } = await openHoje()
+
+    const sheets = wrapper.findAll('.enc-section--surface')
+    expect(sheets.map((sheet) => sheet.get('h2').text())).toEqual(['Precisa de você', 'Próximas entregas'])
+    const all = sheets[1]?.get('a.all')
+    expect(all?.text()).toBe('Ver todos os pedidos')
+    expect(all?.attributes('href')).toBe('/pedidos')
+    expect(wrapper.get('[aria-label="Resumo do dia"]').find('a.all').exists()).toBe(false)
   })
 
   it('says nothing needs the owner when the list is empty', async () => {

@@ -1,7 +1,10 @@
 <script setup lang="ts">
 /**
  * NeedsYou is "Precisa de você": the server's list, most urgent first, in one
- * list. Purchasing's entries, for the roles that buy, come first in the order
+ * list on a sheet (admin v2). An order entry reads, on a wide screen, as the
+ * order and customer, what changed, "Entrega {data}" (the promised date, the
+ * one that matters) and the verb; on a phone each part is a line of its own,
+ * the date and the verb sharing the last one. Purchasing's entries, for the roles that buy, come first in the order
  * the server sent them, then the order entries, then, for the Dono and Admin
  * with Estoque on, "Estoque baixo: {item} ({disponível} de {mínimo})." Between the order
  * entries and "Estoque baixo" comes "{n} novos interessados esperando contato.", which
@@ -20,7 +23,7 @@ import { computed, ref } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
 
 import AlertBadge from '../../../components/AlertBadge.vue'
-import { formatDays, formatMoney } from '../../../format'
+import { formatCivilDate, formatDays, formatMoney } from '../../../format'
 import { stockName } from '../../estoque/labels'
 import { type GroupedNeed, groupAlertNeeds, type Need } from '../grouping'
 
@@ -182,7 +185,10 @@ const hidden = computed(() => rows.value.length - visibleRows)
 </script>
 
 <template>
-  <PageSection title="Precisa de você">
+  <PageSection
+    title="Precisa de você"
+    surface
+  >
     <p
       v-if="rows.length === 0"
       class="muted"
@@ -201,31 +207,34 @@ const hidden = computed(() => rows.value.length - visibleRows)
         >
           <RouterLink
             class="entry"
+            :class="{ 'entry--bare': !row.order && !row.number, 'entry--undated': !row.order }"
             :to="row.to"
           >
-            <span class="text">
-              <span
-                v-if="row.order"
-                class="who"
-              >
-                <span class="enc-code">{{ row.order.number }}</span>{{ ' ' }}
-                <span>{{ row.order.customer.name }}</span>
-              </span>
-              <span
-                v-else-if="row.number"
-                class="who"
-              >
-                <span class="enc-code">{{ row.number }}</span>{{ ' ' }}
-                <span>{{ row.customerName }}</span>
-              </span>{{ ' ' }}
-              <span class="what">
-                <AlertBadge
-                  v-if="row.alert"
-                  :kind="row.alert"
-                />{{ ' ' }}
-                {{ row.sentence }}
-              </span>
+            <span
+              v-if="row.order"
+              class="who"
+            >
+              <span class="enc-code">{{ row.order.number }}</span>{{ ' ' }}
+              <span>{{ row.order.customer.name }}</span>
+            </span>
+            <span
+              v-else-if="row.number"
+              class="who"
+            >
+              <span class="enc-code">{{ row.number }}</span>{{ ' ' }}
+              <span>{{ row.customerName }}</span>
             </span>{{ ' ' }}
+            <span class="what">
+              <AlertBadge
+                v-if="row.alert"
+                :kind="row.alert"
+              />{{ ' ' }}
+              {{ row.sentence }}
+            </span>{{ ' ' }}
+            <span
+              v-if="row.order"
+              class="when"
+            >Entrega {{ formatCivilDate(row.order.deliveryDate) }}</span>{{ ' ' }}
             <!-- The sentence already says what is wrong and the link opens the same place: the verb is for the eye, so it is not read twice. -->
             <span
               v-if="row.verb"
@@ -262,12 +271,14 @@ const hidden = computed(() => rows.value.length - visibleRows)
   margin: 0;
   color: var(--enc-ink-secondary);
 }
+/* The list is the container the entries measure, so they fit the sheet they are in, not the screen. */
 .list {
   display: flex;
   flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
+  container: needs / inline-size;
 }
 .row {
   display: flex;
@@ -276,40 +287,65 @@ const hidden = computed(() => rows.value.length - visibleRows)
   gap: var(--enc-space-1) var(--enc-space-4);
   border-bottom: 1px solid var(--enc-hairline);
 }
+.row:last-child {
+  border-bottom: 0;
+}
+/*
+ * Narrow (and the fallback where container queries are missing): the order,
+ * what changed and its date are lines, and the verb stays at the right edge.
+ */
 .entry {
-  display: flex;
+  display: grid;
   flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'who verb'
+    'what verb'
+    'when verb';
   align-items: center;
-  justify-content: space-between;
-  gap: var(--enc-space-4);
-  padding: var(--enc-space-2) 0;
+  gap: var(--enc-space-1) var(--enc-space-4);
+  padding: var(--enc-space-3) 0;
   color: var(--enc-ink);
   text-decoration: none;
 }
-.text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--enc-space-1) var(--enc-space-4);
+/* An entry with no date (no order) has two lines; one that names no order at all has one. */
+.entry--undated {
+  grid-template-areas:
+    'who verb'
+    'what verb';
+}
+.entry--bare {
+  grid-template-areas: 'what verb';
 }
 .who {
-  display: inline-flex;
-  gap: var(--enc-space-2);
+  grid-area: who;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--enc-space-2);
   font-weight: 600;
+  min-width: 0;
 }
 .what {
+  grid-area: what;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--enc-space-2);
+  gap: var(--enc-space-1) var(--enc-space-2);
+  min-width: 0;
+}
+.when {
+  grid-area: when;
+  color: var(--enc-ink-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 /* The row's one verb draws as a secondary button; the whole row is the link, so it stays a span (aria-hidden, no nested control). */
 .verb {
+  grid-area: verb;
   display: inline-flex;
-  flex: none;
   align-items: center;
   box-sizing: border-box;
-  height: 32px;
+  height: var(--enc-control-height);
   padding: 0 var(--enc-space-3);
   border: 1px solid var(--enc-secondary-border);
   border-radius: var(--enc-radius-card);
@@ -345,17 +381,40 @@ const hidden = computed(() => rows.value.length - visibleRows)
   margin-left: -15px;
 }
 
-/* Phone: the sentence drops under the order, the verb stays at the right edge, and every entry is a thumb-sized target. */
+/* Wide sheet: the order, what changed, its date and its verb are columns, so a long list reads down; the code sits over the customer. */
+@container needs (min-width: 720px) {
+  .entry {
+    grid-template-columns: minmax(180px, 1fr) minmax(0, 1.5fr) auto auto;
+    grid-template-areas: 'who what when verb';
+  }
+  .entry--bare {
+    grid-template-areas: 'what what when verb';
+  }
+  .who {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+
+/* Phone: the date and the verb share the last line, so a label and its action stay together; every entry is a thumb-sized target. */
 @media (max-width: 640px) {
   .entry {
     min-height: var(--enc-control-height);
+    grid-template-areas:
+      'who who'
+      'what what'
+      'when verb';
   }
-  .text {
-    flex-direction: column;
-    align-items: flex-start;
+  .entry--undated {
+    grid-template-areas:
+      'who who'
+      'what verb';
   }
-  .verb {
-    height: var(--enc-control-height);
+  .entry--bare {
+    grid-template-areas: 'what verb';
+  }
+  .when {
+    align-self: center;
   }
 }
 </style>

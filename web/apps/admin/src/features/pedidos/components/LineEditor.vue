@@ -150,15 +150,18 @@ const refused = (): boolean => props.archivedNames.includes(props.line.name)
 </template>
 
 <style scoped>
+/* A line sits on the "Itens" sheet, so it is a row set off by a hairline, not a sheet of its own (admin v2). */
 .line {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--enc-hairline);
-  border-radius: var(--enc-radius-card);
-  background: var(--enc-surface);
+  gap: var(--enc-space-3);
+  padding: var(--enc-space-3) 0 0;
+  border-top: 1px solid var(--enc-hairline);
   list-style: none;
+}
+.line:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 .head {
   display: flex;
@@ -172,7 +175,7 @@ p {
   margin: 0;
 }
 h3 {
-  font-size: 15px;
+  font-size: 16px;
 }
 .quantity {
   max-width: 160px;
