@@ -7,8 +7,9 @@
 --     encomendo_owner, until plans exist: encomendo_app gets no UPDATE on it
 --     (0007 grants UPDATE column by column), and its INSERT on tenants turns
 --     column by column too, so a new store always starts at the default.
---     Every scope that reads tenants reads it; encomendo_store_fn reads it
---     for store_add_charge_attempt below.
+--     encomendo_app reads it with the rest of the row; encomendo_store_fn
+--     reads it for store_add_charge_attempt below (encomendo_platform reads
+--     only id and status, 0019).
 --   - payment_accounts.anticipation_payer is "Taxa de antecipação: a loja
 --     paga / o cliente paga" (charge.AnticipationPayer), 'store' by default,
 --     so nothing changes for an existing account. The owner sets it
@@ -25,8 +26,10 @@
 --     anticipation_payer, which price the store page's card offer.
 --   - store_add_charge_attempt takes the attempt's rate and its anticipation
 --     estimate and source. The rate must be the store's own
---     (tenants.fee_basis_points), else 22023, so an attempt never records a
---     rate the store does not have. It checks the recorded rate only, not
+--     (tenants.fee_basis_points), else 22023, so an attempt made through this
+--     function never records a rate the store does not have. A staff
+--     Cobrança's attempt is written by encomendo_app directly, with the rate
+--     the app computed, as its fee_cents already was. It checks the recorded rate only, not
 --     fee_cents against it: the app computes the fee (charge.Fee) and no
 --     client input reaches either. The lock and the approved account check
 --     of 0041 stay; the body is otherwise unchanged.
