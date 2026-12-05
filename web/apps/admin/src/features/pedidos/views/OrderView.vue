@@ -210,6 +210,21 @@ const canRelease = computed(() => {
 
 /** canCharge offers "Cobrar pelo Asaas": the server has it on and the list says the account is approved, the order is open with something due, and the role writes orders. */
 const canCharge = computed(() => chargesAvailable.value === true && approved.value === true && open.value && !awaiting.value && canWrite.value && (order.value?.balanceDue.cents ?? 0) > 0)
+/** canOpenPayment offers "Ir para Pagamento", which only the Dono may use (`payment:account`). */
+const canOpenPayment = usePermission('payment:account')
+/**
+ * balanceBelowMinimum is set for a store page order whose saldo is under the
+ * online minimum: only Asaas can take its payment, and Asaas takes no less, so
+ * "Cobrar pelo Asaas" is off (ADR 0048, choice D). The comparison is of the
+ * API's cents; nothing is calculated.
+ */
+const balanceBelowMinimum = computed(() => {
+  const current = order.value
+  if (current === null || current.onlineOnly !== true || minimum.value === null) return null
+  const due = current.balanceDue
+  if (due.cents <= 0 || due.cents >= minimum.value.cents) return null
+  return { balance: due, minimum: minimum.value, canDiscount: canManage.value }
+})
 /** showCharges is true when the server offers online payment and there is something to show or do. */
 const showCharges = computed(() => chargesAvailable.value === true && (chargeList.value.length > 0 || canCharge.value))
 const cancelledCharge = computed(() => chargeList.value.find((candidate) => candidate.id === target.value))
@@ -535,6 +550,8 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
             :busy="busy"
             :online="online"
             :can-refund="canOverride"
+            :account-approved="chargesAvailable === true ? approved : chargesAvailable === false ? false : null"
+            :can-open-payment="canOpenPayment"
             @record="show('payment')"
             @void="show('void', $event)"
             @release="show('release')"
@@ -545,6 +562,7 @@ const money = (value: { cents: number; currency: string }) => formatMoney(value.
               :charges="chargeList"
               :time-zone="timeZone"
               :can-charge="canCharge"
+              :below-minimum="balanceBelowMinimum"
               :can-cancel="open && canWrite && !awaiting"
               :can-refund="canOverride"
               :busy="chargeBusy || busy"

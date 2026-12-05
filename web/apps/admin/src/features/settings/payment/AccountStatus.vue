@@ -66,12 +66,12 @@ const sentence = computed(() => {
           Atualizar situação
         </BaseButton>
       </div>
-      <p
-        v-if="!account.approved"
-        class="muted"
-      >
-        Pix e cartão aparecem na página da loja quando a conta for aprovada. Até lá, vale a chave PIX de Página da loja.
-      </p>
+      <template v-if="!account.approved">
+        <p>Até a conta ser aprovada, a página da loja fica no ar, mas não recebe pedidos.</p>
+        <p class="muted">
+          Pix e cartão aparecem na página da loja quando a conta for aprovada. Só então a página recebe pedidos.
+        </p>
+      </template>
     </div>
   </PageSection>
 </template>

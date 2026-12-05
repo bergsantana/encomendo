@@ -1,6 +1,8 @@
 import {
   acceptPaymentTerms,
+  type AnticipationPayer,
   ApiError,
+  newIdempotencyKey,
   getPaymentAccount,
   type InstallmentCost,
   listPaymentFees,
@@ -11,6 +13,7 @@ import {
   type Reference,
   refreshPaymentAccount,
   setPaymentAnticipation,
+  setPaymentAnticipationPayer,
   setPaymentInstallmentCost,
   unlinkPaymentAccount,
 } from '@encomendo/api'
@@ -171,6 +174,21 @@ export const usePaymentStore = defineStore('payment', () => {
     )
   }
 
+  /** payerIntent is the Idempotency-Key of the last "Taxa de antecipação" choice: kept for a retry of the same payer, dropped after success or when the payer changes. */
+  let payerIntent: { key: string; payer: AnticipationPayer } | null = null
+
+  /** setAnticipationPayer is "Taxa de antecipação": who pays the anticipation. It saves at once; a retry of the same choice reuses its key (ADR 0030). */
+  async function setAnticipationPayer(payer: AnticipationPayer): Promise<boolean> {
+    if (payerIntent === null || payerIntent.payer !== payer) payerIntent = { key: newIdempotencyKey(), payer }
+    const { key } = payerIntent
+    const saved = await run(
+      () => setPaymentAnticipationPayer(api, payer, key),
+      () => (payer === 'client' ? 'Taxa de antecipação: o cliente paga.' : 'Taxa de antecipação: a loja paga.'),
+    )
+    if (saved) payerIntent = null
+    return saved
+  }
+
   /** acceptTerms is "Ler e aceitar": the owner accepts the version the account named as current. */
   async function acceptTerms(): Promise<boolean> {
     const current = account.value
@@ -260,6 +278,7 @@ export const usePaymentStore = defineStore('payment', () => {
     refresh,
     chooseInstallmentCost,
     setAnticipation,
+    setAnticipationPayer,
     acceptTerms,
     openMonths,
     unlink,

@@ -52,7 +52,7 @@ export async function accountFlow(admin: Page, request: APIRequestContext, size:
   const clientPays = section.getByLabel('O cliente paga (o valor da parcela aumenta)')
   await clientPays.check()
   await expect(clientPays).toBeChecked()
-  await expect(section.getByText('Vale para o cartão em até 12x. Pix e cartão à vista não têm acréscimo.')).toBeVisible()
+  await expect(section.getByText('Vale para o cartão em até 12x. Pix não tem acréscimo. O cartão à vista só tem acréscimo quando o cliente paga a antecipação.')).toBeVisible()
   await shot(admin, size, 'pagamento-aprovada')
 
   // After a reload the choice is the saved one.

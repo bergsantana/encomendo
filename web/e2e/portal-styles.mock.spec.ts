@@ -208,7 +208,7 @@ test.describe('Página da loja, styles and cover, with the API mocked', () => {
 
     await page.getByRole('tab', { name: 'Catálogo' }).click()
     await expect(line).toBeVisible()
-    await page.getByRole('tab', { name: 'Pagamento' }).click()
+    await page.getByRole('tab', { name: 'Informações' }).click()
     await expect(line).toBeVisible()
 
     // The other person saved Custom in the meantime: Recarregar drops the draft and shows their page.

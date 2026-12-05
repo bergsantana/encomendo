@@ -34,6 +34,7 @@ import { formatCivilDate, formatMoney } from '../../format'
 import type { PaymentKind, PaymentMethod } from '../../paymentLabels'
 import { type Handover, type ItemCheck, type ItemStatus, defectNoteMessage, itemStatusLabel, stockDefectReserved, stockDefectToBuy } from './labels'
 import { openWhatsapp } from '../../openLink'
+import { onlinePaymentOnly } from '../../paymentProblems'
 import { trackingField } from '../../trackingForm'
 
 const conflictMessage = 'Outra pessoa alterou este pedido. Recarregue para ver a versão atual.'
@@ -398,6 +399,7 @@ export const useOrderStore = defineStore('order', () => {
           payment_exceeds_due: `O valor passa do que falta pagar (${formatMoney(current.balanceDue.cents, current.balanceDue.currency)}).`,
           invalid: 'Informe um valor maior que zero.',
           idempotency_key_reused: 'Esta chave já foi usada em outro pedido.',
+          online_payment_only: onlinePaymentOnly,
         },
       },
     )

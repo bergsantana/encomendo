@@ -96,7 +96,7 @@ describe('the top of the page', () => {
 
     expect(wrapper.get('h1').text()).toBe('Página da loja')
     expect(wrapper.text()).toContain('Em preparação')
-    expect(wrapper.findAll('[role=tab]').map((t) => t.text())).toEqual(['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações', 'Pagamento'])
+    expect(wrapper.findAll('[role=tab]').map((t) => t.text())).toEqual(['Modelo', 'Identidade e cores', 'Cabeçalho', 'Banner principal', 'Faixa', 'Catálogo', 'Rodapé', 'Informações'])
     expect(button(wrapper, 'Publicar').exists()).toBe(true)
   })
 
@@ -538,85 +538,84 @@ describe('Informações', () => {
   })
 })
 
-describe('Pagamento', () => {
-  it('explains where the key shows up and warns who will see it', async () => {
+describe('Pagamento after ADR 0048', () => {
+  it('has no "Pagamento" group and no PIX key fields: the store page is paid only through Asaas', async () => {
     use()
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Pagamento')
 
-    expect(wrapper.text()).toContain('Aparece para o cliente depois do pedido, com o valor do sinal. O Encomendo não recebe pagamentos; você registra o sinal no pedido.')
-    expect(wrapper.text()).toContain('Quem fizer um pedido vê esta chave e o nome de quem recebe. Prefira uma chave aleatória ou o CNPJ.')
-    const kinds = Array.from((field(wrapper, 'Tipo').element as HTMLSelectElement).options).map((option) => option.text)
-    expect(kinds).toEqual(['CPF', 'CNPJ', 'E-mail', 'Telefone', 'Chave aleatória'])
+    expect(wrapper.findAll('[role=tab]').map((t) => t.text())).not.toContain('Pagamento')
+    for (const name of wrapper.findAll('[role=tab]').map((t) => t.text())) await tab(wrapper, name)
+    expect(wrapper.text()).not.toContain('Chave PIX')
+    expect(wrapper.text()).not.toContain('Nome de quem recebe')
   })
 
-  it('says the page shows the Asaas Pix and not this key once the account is approved, and only then', async () => {
-    const note = 'Com a conta do Asaas aprovada, a página da loja mostra o Pix do Asaas e não esta chave.'
-    use({ page: page({ onlinePaymentApproved: true }) })
+  it('never calls the PIX route: a save of another group sends nothing about it', async () => {
+    const { seen } = use({ page: page({ pix: { kind: 'email', key: 'loja@altarpm.com.br' } }) })
+    const { wrapper } = await openPortal()
+    await tab(wrapper, 'Informações')
+
+    await field(wrapper, 'Descrição curta').setValue('Peças para moto')
+    await button(wrapper, 'Salvar').trigger('click')
+    await flushPromises()
+
+    expect(seen.writes.map((write) => write.name)).toEqual(['info'])
+  })
+})
+
+describe('a live page that does not take orders (ADR 0048)', () => {
+  const line = 'A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.'
+  const published = { published: true, publishedAt: '2026-11-28T12:00:00Z' }
+
+  it('says so under the state badge, with "Ir para Pagamento" for the Dono', async () => {
+    signedInAs('owner', [...owner, 'payment:account'])
+    use({ page: page({ ...published, onlinePaymentApproved: false }) })
+    const { wrapper } = await openPortal()
+
+    expect(wrapper.text()).toContain('No ar')
+    expect(wrapper.text()).toContain(line)
+    expect(link(wrapper, 'Ir para Pagamento').attributes('href')).toBe('/configuracoes#pagamento')
+  })
+
+  it('tells the Admin the same, with no link to a section only the Dono opens', async () => {
+    signedInAs('admin', builder)
+    use({ page: page({ ...published, onlinePaymentApproved: false }) })
+    const { wrapper } = await openPortal()
+
+    expect(wrapper.text()).toContain(line)
+    expect(wrapper.findAll('a').map((a) => a.text())).not.toContain('Ir para Pagamento')
+  })
+
+  it('says nothing once the account is approved, nor on a page still in preparation', async () => {
+    use({ page: page({ ...published, onlinePaymentApproved: true }) })
     const approved = await openPortal()
-    await tab(approved.wrapper, 'Pagamento')
-    expect(approved.wrapper.text()).toContain(note)
+    expect(approved.wrapper.text()).not.toContain('ainda não recebe pedidos')
     approved.wrapper.unmount()
 
     use({ page: page({ onlinePaymentApproved: false }) })
-    const notYet = await openPortal()
-    await tab(notYet.wrapper, 'Pagamento')
-    expect(notYet.wrapper.text()).not.toContain(note)
+    const draft = await openPortal()
+    expect(draft.wrapper.text()).not.toContain('ainda não recebe pedidos')
   })
 
-  it('saves the key with its type and the receiver', async () => {
-    const { seen } = use()
+  it('lets "Publicar" go on, with one more sentence in its confirmation', async () => {
+    const { seen } = use({ page: page({ onlinePaymentApproved: false }) })
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Pagamento')
 
-    await field(wrapper, 'Tipo').setValue('cnpj')
-    await field(wrapper, 'Chave').setValue('11.222.333/0001-81')
-    await field(wrapper, 'Nome de quem recebe').setValue('Alta RPM')
-    await button(wrapper, 'Salvar').trigger('click')
+    await button(wrapper, 'Publicar').trigger('click')
+    expect(dialog(wrapper).text()).toContain('A página ainda não recebe pedidos: falta a conta do Asaas aprovada.')
+    await button(dialog(wrapper), 'Publicar').trigger('click')
     await flushPromises()
 
-    expect(seen.writes[0]).toEqual({ name: 'pix', body: { pix: { kind: 'cnpj', key: '11.222.333/0001-81', receiver: 'Alta RPM' }, version: 1 } })
-    expect(wrapper.text()).toContain('Página da loja salva.')
+    expect(seen.writes.map((write) => write.name)).toEqual(['publish'])
   })
 
-  it('removes the key when it is left empty', async () => {
-    const { seen } = use({ page: page({ pix: { kind: 'email', key: 'loja@altarpm.com.br' } }) })
+  it('leaves the confirmation as it was when the account is approved', async () => {
+    use({ page: page({ onlinePaymentApproved: true }) })
     const { wrapper } = await openPortal()
-    await tab(wrapper, 'Pagamento')
-    expect((field(wrapper, 'Chave').element as HTMLInputElement).value).toBe('loja@altarpm.com.br')
 
-    await field(wrapper, 'Chave').setValue('')
-    await button(wrapper, 'Salvar').trigger('click')
-    await flushPromises()
+    await button(wrapper, 'Publicar').trigger('click')
 
-    expect(seen.writes[0]?.body.pix).toBeNull()
-  })
-
-  it('shows what the server says about the key next to it', async () => {
-    use({}, http.put('*/api/v1/admin/portal/pix', () => problem(400, 'invalid', 'Inválido', { errors: [{ field: 'pix.key', message: 'Confira o CPF.' }] })))
-    const { wrapper } = await openPortal()
-    await tab(wrapper, 'Pagamento')
-
-    await field(wrapper, 'Tipo').setValue('cpf')
-    await field(wrapper, 'Chave').setValue('123')
-    await button(wrapper, 'Salvar').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Confira o CPF.')
-    expect(alerts(wrapper).join(' ')).toContain('Confira os campos destacados.')
-  })
-
-  it('refuses a receiver name over 60 characters', async () => {
-    const { seen } = use()
-    const { wrapper } = await openPortal()
-    await tab(wrapper, 'Pagamento')
-
-    await field(wrapper, 'Nome de quem recebe').setValue('n'.repeat(61))
-    await button(wrapper, 'Salvar').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('Use um nome de até 60 caracteres.')
-    expect(seen.writes).toEqual([])
+    expect(dialog(wrapper).text()).toContain('Ela fica aberta para qualquer pessoa em')
+    expect(dialog(wrapper).text()).not.toContain('ainda não recebe pedidos')
   })
 })
 
@@ -744,8 +743,8 @@ describe('the preview', () => {
     const { wrapper } = await openApp('/pagina-da-loja')
     await waitFor(() => expect(wrapper.text()).toContain('Não foi possível carregar a prévia.'))
 
-    await tab(wrapper, 'Pagamento')
-    expect(field(wrapper, 'Chave').element).toBeInstanceOf(HTMLInputElement)
+    await tab(wrapper, 'Informações')
+    expect(field(wrapper, 'Descrição curta').element).toBeInstanceOf(HTMLInputElement)
   })
 })
 

@@ -67,10 +67,14 @@ export function formatMargin(margin: { cents: number; basisPoints: number }, cur
   return `${formatMoney(margin.cents, currency)} (${percent})`
 }
 
-/** formatMonthlyRate shows a monthly rate the server sent in basis points as "2,49% ao mês" (249 basis points). */
-export function formatMonthlyRate(basisPoints: number): string {
-  const percent = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(basisPoints / 100)
-  return `${percent}% ao mês`
+/** formatRate shows a rate the server sent in basis points with two decimals, as "2,49%" (249) and "2,00%" (200): a card's monthly anticipation rate. */
+export function formatRate(basisPoints: number): string {
+  return `${new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(basisPoints / 100)}%`
+}
+
+/** formatFeeRate shows the store's Taxa do Encomendo in basis points without a needless decimal: "1%" (100), "1,5%" (150), "2,49%" (249). */
+export function formatFeeRate(basisPoints: number): string {
+  return `${new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(basisPoints / 100)}%`
 }
 
 /** formatDays shows a number of days: "1 dia", "3 dias". */

@@ -21,7 +21,8 @@ interface PageState {
   colour: string
   sections: { kits: boolean; build: boolean; tracking: boolean }
   info: { description?: string; hours?: string; pickupAddress?: string; extra: { title: string; text: string }[] }
-  pix?: { kind: string; key: string; receiver?: string }
+  /** onlinePaymentApproved is the store's Asaas account being approved: without it the page takes no orders (ADR 0048). */
+  onlinePaymentApproved: boolean
   presentationKey?: string
   hero?: Record<string, unknown>
   theme?: Record<string, unknown>
@@ -54,6 +55,12 @@ export interface Options {
   motos?: string
   /** cover gives the page a cover photo (an inline image), so the framing control and the hero photo show. */
   cover?: boolean
+  /** approved gives the store an approved Asaas account; by default it has none, so its page takes no orders. */
+  approved?: boolean
+  /** published starts the page No ar. */
+  published?: boolean
+  /** role is who is signed in; the Admin has no Configurações › Pagamento to be sent to. */
+  role?: 'owner' | 'admin'
 }
 
 /**
@@ -70,7 +77,8 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
       sections: { kits: true, build: true, tracking: true },
       info: { extra: [] },
       ...(options.cover === true ? { cover: { id: id(0x701), url: coverUrl, expiresAt: '2030-01-01T00:00:00Z', position: 0 } } : {}),
-      published: false,
+      onlinePaymentApproved: options.approved === true,
+      published: options.published === true,
       address: 'https://altarpm.encomendo.com.br',
       version: 1,
     },
@@ -83,9 +91,9 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
     expiresIn: 900,
     user: ana,
     tenant: store,
-    role: 'owner',
-    permissions: ['order:read', 'catalog:read', 'portal:write', 'settings:read', 'settings:write'],
-    memberships: [{ tenant: store, role: 'owner', status: 'active' }],
+    role: options.role ?? 'owner',
+    permissions: options.role === 'admin' ? ['order:read', 'catalog:read', 'portal:write', 'settings:read'] : ['order:read', 'catalog:read', 'portal:write', 'settings:read', 'settings:write', 'payment:account'],
+    memberships: [{ tenant: store, role: options.role ?? 'owner', status: 'active' }],
   }
   const templates: { key: string; name: string; words: unknown; categories: string[]; presentations?: { key: string; name: string }[]; field?: unknown }[] = [
     { key: 'generico', name: 'Genérico', words: genericWords, categories: [] },
@@ -170,13 +178,6 @@ export async function mockPortal(page: Page, options: Options = {}): Promise<Moc
       return save('sections', { sections: body.sections as PageState['sections'], ...display })
     }
     if (path === '/portal/info') return save('info', { info: body.info as PageState['info'] })
-    if (path === '/portal/pix') {
-      const pix = body.pix as PageState['pix'] | null
-      if (pix !== null && pix !== undefined && pix.kind === 'cpf') {
-        return problem(route, 400, 'invalid', 'Confira os campos destacados.', { errors: [{ field: 'pix.key', message: 'Confira o CPF.' }] })
-      }
-      return save('pix', pix === null || pix === undefined ? {} : { pix })
-    }
     if (path === '/portal/publish') {
       if (options.nothingPublished === true) return problem(route, 409, 'nothing_published', 'Nada publicado')
       return save('publish', { published: true })

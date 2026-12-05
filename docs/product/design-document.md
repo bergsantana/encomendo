@@ -1271,13 +1271,13 @@ A store takes orders through its page only while online payment is on for Encome
 
 #### Admin: Página da loja
 
-- When the page is "No ar" and the store does not take orders, under the state badge: "A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada." with "Ir para Pagamento" (the Dono; the Admin sees the sentence only). When online payment is off on the server: "A página está no ar, mas ainda não recebe pedidos pelo site."
+- When the page is "No ar" and the store does not take orders, under the state badge: "A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada." with "Ir para Pagamento" (the Dono; the Admin sees the sentence only). The admin cannot tell "Asaas off on the server" from "account not approved" (the API sends one fact, `onlinePaymentApproved`), so with Asaas off on the server the same sentence shows; the Pagamento section already says "Antecipação automática: indisponível no momento." or is not drawn.
 - "Publicar" is allowed either way. Its confirmation adds, in that case: "A página ainda não recebe pedidos: falta a conta do Asaas aprovada."
 
 #### Pedido (the order screen): a store page order
 
 - **Pagamentos** has no "Registrar pagamento". In its place: **"Pedido da página da loja: pago só pelo Asaas. Para o saldo, use Cobrar pelo Asaas."**
-- Without an approved account: "Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada." with "Ir para Pagamento" (the Dono).
+- Without an approved account: "Pedido da página da loja: pago só pelo Asaas. Não é possível cobrar enquanto a conta do Asaas da loja não estiver aprovada." with "Ir para Pagamento" (the Dono). With Asaas off on the server the same sentence shows (the order screen cannot tell the two apart).
 - A refusal from an old screen or another tab (`409 online_payment_only`): **"Pedidos da página da loja são pagos só pelo Asaas. Use Cobrar pelo Asaas."**
 - Payments recorded by hand before ADR 0048 stay in the list and count; "Anular" (Dono) stays on them.
 - **A saldo below the online minimum** (to confirm with the user, ADR 0048 choice D): "Cobrar pelo Asaas" is off with "O saldo de R$ {valor} fica abaixo do mínimo para pagamento online (R$ 5,00)." and, for the Dono and the Admin, "Para fechar o pedido, dê esse valor como desconto em Alterar pedido."
@@ -1285,7 +1285,7 @@ A store takes orders through its page only while online payment is on for Encome
 
 #### Pedido: the anticipation of a card payment (Dono)
 
-- Under each card payment made through Asaas while "Antecipação automática do cartão" was on: **"Antecipação: cerca de R$ {valor}"**, with **" (estimado)"** when the rates came from the safety table, and **", paga pelo cliente no Acréscimo do cartão"** when the client paid it. For example: "Antecipação: cerca de R$ 49,80 (estimado), paga pelo cliente no Acréscimo do cartão".
+- Under each card payment made through Asaas while "Antecipação automática do cartão" was on: **"Antecipação: cerca de R$ {valor}"**, with **" (estimado)"** when the rates came from the safety table. For example: "Antecipação: cerca de R$ 49,80 (estimado)". The line never says who paid the anticipation: the API sends the estimate only, and "Taxa de antecipação" in Configurações › Pagamento says who pays it.
 - Pix payments and payments by hand have no such line. The Admin, Funcionário and Visualizador never see it.
 
 #### Configurações › Pagamento: anticipation (Dono)
@@ -1295,7 +1295,7 @@ A store takes orders through its page only while online payment is on for Encome
   - "Exemplo: R$ 1.000,00 à vista: cerca de R$ {x}. R$ 1.000,00 em 3x: cerca de R$ {y}." With the safety table: "cerca de R$ 20,00" and "cerca de R$ 49,80".
   - Hint: "O Asaas conta os dias até cada parcela cair, então o valor real pode ser um pouco diferente."
   - **A suspect rate** (above 4,00% ao mês): "O Asaas informou {taxa} ao mês para a antecipação, acima do esperado. Até conferirmos, o Encomendo usa a tabela padrão (estimado). Confira a taxa no app do Asaas ou fale com o suporte do Encomendo."
-- **"Taxa de antecipação"**, only while the switch is on: "A loja paga" or "O cliente paga (entra no Acréscimo do cartão)". Hint: "Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão, numa linha só, também no cartão à vista. Diferenças de arredondamento ou de taxa ficam com a loja." Saved at once: "Taxa de antecipação: a loja paga." / "Taxa de antecipação: o cliente paga." The choice is kept while the switch is off, and has no effect then.
+- **"Taxa de antecipação"**: "A loja paga" or "O cliente paga (entra no Acréscimo do cartão)". While the switch is off it stays visible but disabled, with "Ligue a antecipação para escolher."; it is hidden when Asaas does not offer anticipation. Hint: "Vale só para o cartão. Quando o cliente paga, a antecipação entra no Acréscimo do cartão, numa linha só, também no cartão à vista. Diferenças de arredondamento ou de taxa ficam com a loja." Saved at once: "Taxa de antecipação: a loja paga." / "Taxa de antecipação: o cliente paga." The choice is kept while the switch is off, and has no effect then.
 
 #### Store page: the card lines
 

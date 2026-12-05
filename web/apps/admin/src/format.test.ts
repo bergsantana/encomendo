@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { centsToText, formatCivilDate, formatDeadline, formatDate, formatDays, formatLongDay, formatMargin, formatMoney, formatMonth, formatMonthlyRate, formatPrice, parseCents, storeDay } from './format'
+import { centsToText, formatCivilDate, formatDeadline, formatDate, formatDays, formatLongDay, formatMargin, formatMoney, formatMonth, formatFeeRate, formatPrice, formatRate, parseCents, storeDay } from './format'
 
 describe('formatDate', () => {
   it('shows a day the Brazilian way, in the given time zone', () => {
@@ -104,10 +104,18 @@ describe('storeDay', () => {
   })
 })
 
-describe('formatMonthlyRate', () => {
-  it('shows basis points as a monthly percent with two decimals', () => {
-    expect(formatMonthlyRate(249)).toBe('2,49% ao mês')
-    expect(formatMonthlyRate(300)).toBe('3,00% ao mês')
-    expect(formatMonthlyRate(5)).toBe('0,05% ao mês')
+describe('formatRate', () => {
+  it('shows basis points as a percent with two decimals', () => {
+    expect(formatRate(249)).toBe('2,49%')
+    expect(formatRate(200)).toBe('2,00%')
+    expect(formatRate(5)).toBe('0,05%')
+  })
+})
+
+describe('formatFeeRate', () => {
+  it('drops a needless decimal: the default 1% reads "1%"', () => {
+    expect(formatFeeRate(100)).toBe('1%')
+    expect(formatFeeRate(150)).toBe('1,5%')
+    expect(formatFeeRate(249)).toBe('2,49%')
   })
 })

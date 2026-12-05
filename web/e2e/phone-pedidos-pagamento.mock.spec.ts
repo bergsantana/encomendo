@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test'
 import { mockPedidosPagamento, orderUrl } from './pedidos-pagamento-mock'
 import { expectNoSideScroll, expectSheetFits, expectThumbSized } from './support'
 
-// "Pagar ao fazer o pedido" in the admin at phone size (ADR 0029), in the `phone`
+// The store page order in the admin at phone size (ADR 0029, ADR 0046, ADR 0048), in the `phone`
 // project of playwright.config.ts: 390 x 844, touch. Like
 // pedidos-pagamento.mock.spec.ts it runs against `vite preview` with the API
 // mocked (e2e/pedidos-pagamento-mock.ts). Nothing may scroll sideways, every
@@ -13,34 +13,31 @@ const defaultsForm = (page: Page) => page.locator('form', { hasText: 'Prazos e s
 
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
-test.describe('Pagar ao fazer o pedido in the admin at phone size, with the API mocked', () => {
+test.describe('The store page order in the admin at phone size, with the API mocked', () => {
   test.skip(realStack, 'runs only against `vite preview`: the real stack has its own specs')
 
-  test('Configurações: the switch, its hints and the suggestion fit, with 48 px controls', async ({ page }) => {
-    await mockPedidosPagamento(page, { available: true, stored: false, suggested: true, asksDeposit: false })
+  test('Configurações: the static line fits, with no switch and no suggestion', async ({ page }) => {
+    await mockPedidosPagamento(page, { asksDeposit: false })
     await page.goto('/configuracoes')
 
-    const option = page.getByRole('switch', { name: 'Pagar ao fazer o pedido' })
-    await expect(option).toBeVisible()
-    await expect(page.getByText('Vale para pedidos da página da loja.')).toBeVisible()
-    const suggestion = page.getByRole('group', { name: 'Sugestão: pagar ao fazer o pedido' }).first()
-    await expect(suggestion).toBeVisible()
+    await expect(page.getByRole('switch', { name: 'Pagar ao fazer o pedido' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Sugestão: pagar ao fazer o pedido' })).toHaveCount(0)
+    await expect(page.getByText('Na página da loja, o cliente paga ao fazer o pedido, pelo Asaas.')).toBeVisible()
     await expectNoSideScroll(page)
-    await expectThumbSized(48, option, suggestion.getByRole('button', { name: 'Ligar' }), suggestion.getByRole('button', { name: 'Agora não' }))
   })
 
   test('Configurações: turning "Pedir sinal" off asks in a sheet whose buttons stay in reach', async ({ page }) => {
-    const mock = await mockPedidosPagamento(page, { available: true, stored: false })
+    const mock = await mockPedidosPagamento(page)
     await page.goto('/configuracoes')
 
     await page.getByRole('switch', { name: 'Pedir sinal' }).click()
     const sheet = await expectSheetFits(page, 'Desligar o sinal?', ['Desligar', 'Voltar'])
-    await expect(sheet).toContainText('só entram na fila depois que o cliente paga o pedido todo')
+    await expect(sheet).toContainText('o cliente passa a pagar o pedido todo ao fazer o pedido')
     await sheet.getByRole('button', { name: 'Desligar' }).click()
-    await expect(page.getByRole('switch', { name: 'Pagar ao fazer o pedido' })).toBeChecked()
     await defaultsForm(page).getByRole('button', { name: 'Salvar' }).click()
     await expect(page.getByText('Configurações salvas.')).toBeVisible()
-    expect(mock.saves[0]).toMatchObject({ asksDeposit: false, paysAtCheckout: true })
+    expect(mock.saves[0]).toMatchObject({ asksDeposit: false })
+    expect(mock.saves[0]).not.toHaveProperty('paysAtCheckout')
   })
 
   test('Pedidos: the chip brings the unpaid orders as a card with the word in place of the status', async ({ page }) => {
@@ -67,6 +64,38 @@ test.describe('Pagar ao fazer o pedido in the admin at phone size, with the API 
     await sheet.getByRole('button', { name: 'Liberar' }).click()
     await expect(page.getByText('Liberado sem o pagamento')).toBeVisible()
     expect(mock.releases).toHaveLength(1)
+    await expectNoSideScroll(page)
+  })
+
+  test('the Pagamentos block of a store page order: sentence, "Cobrar pelo Asaas" a thumb can hit, nothing sideways', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, cardPayment: true })
+    await page.goto(orderUrl)
+
+    const pagamentos = page.getByRole('region', { name: 'Pagamentos' })
+    await expect(pagamentos.getByText('Pedido da página da loja: pago só pelo Asaas. Para o saldo, use Cobrar pelo Asaas.')).toBeVisible()
+    await expect(pagamentos.getByRole('button', { name: 'Registrar pagamento' })).toHaveCount(0)
+    await expect(pagamentos).toContainText(/Antecipação: cerca de R\$\s49,80 \(estimado\)/)
+    await expectThumbSized(48, pagamentos.getByRole('button', { name: 'Cobrar pelo Asaas' }))
+    await expectNoSideScroll(page)
+  })
+
+  test('a saldo under the minimum and a store with no approved account read in full on a phone', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, balanceCents: 300 })
+    await page.goto(orderUrl)
+    const pagamentos = page.getByRole('region', { name: 'Pagamentos' })
+
+    await expect(pagamentos.getByRole('button', { name: 'Cobrar pelo Asaas' })).toBeDisabled()
+    await expect(pagamentos).toContainText('Para fechar o pedido, dê esse valor como desconto em Alterar pedido.')
+    await expectNoSideScroll(page)
+  })
+
+  test('without an approved account the sentence and "Ir para Pagamento" fit', async ({ page }) => {
+    await mockPedidosPagamento(page, { flow: true, account: 'under_review' })
+    await page.goto(orderUrl)
+
+    const link = page.getByRole('region', { name: 'Pagamentos' }).getByRole('link', { name: 'Ir para Pagamento' })
+    await expect(link).toBeVisible()
+    await expectThumbSized(48, link)
     await expectNoSideScroll(page)
   })
 })

@@ -6,7 +6,7 @@ import { apiSession, createStore, mailpitUrl, signUp, unique } from './support'
 // The Página da loja builder against the real stack (see admin.spec.ts for how
 // to run it). An owner signs up, has an item and a kit that are not on the
 // page yet, is refused Publicar until one is marked "No portal", then picks the
-// Motos template, a colour, the info and a PIX key, sees the preview follow,
+// Motos template, a colour and the info, sees the preview follow,
 // and publishes: the store host then answers with the page (ADR 0033).
 const realStack = process.env.E2E_BASE_URL !== undefined && process.env.E2E_BASE_URL !== ''
 
@@ -45,7 +45,7 @@ test.describe('Página da loja against the real stack', () => {
     await page.getByRole('tab', { name: /^Kits/ }).click()
     await switchOnPortal(page, catalog.kit)
 
-    // The builder: template, colour, info and PIX; the preview follows what is typed.
+    // The builder: template, colour and info; the preview follows what is typed.
     await page.goto('/pagina-da-loja')
     await fillPortalTabs(page, description)
     const preview = page.getByRole('img', { name: 'Prévia da página da loja' })
@@ -60,8 +60,8 @@ test.describe('Página da loja against the real stack', () => {
     await expect(page.getByText('No ar', { exact: true })).toBeVisible()
     // A reload keeps what was saved.
     await page.reload()
-    await page.getByRole('tab', { name: 'Pagamento' }).click()
-    await expect(page.getByLabel('Chave', { exact: true })).toHaveValue(/^[0-9a-f-]{36}$/)
+    await page.getByRole('tab', { name: 'Informações' }).click()
+    await expect(page.getByLabel('Descrição curta')).toHaveValue(description)
 
     const store = await page.context().newPage()
     await store.goto(storeOrigin(owner.slug))

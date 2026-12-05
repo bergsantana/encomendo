@@ -42,8 +42,6 @@ const {
   defaultsFieldErrors,
   defaultsNotice,
   defaultsConflict,
-  payingChoice,
-  payingError,
 } = storeToRefs(store)
 
 /** owner is the role that reads and changes the whole screen; any other role here sets only the fee. */
@@ -116,9 +114,6 @@ onMounted(() => {
           :error="defaultsError"
           :field-errors="defaultsFieldErrors"
           :conflict="defaultsConflict"
-          :choosing-pays="payingChoice"
-          :pays-error="payingError"
-          @choose-pays="store.choosePaysAtCheckout($event)"
           @save="(draft, rows) => store.saveDefaults(draft, rows)"
           @reload="store.reload()"
         />

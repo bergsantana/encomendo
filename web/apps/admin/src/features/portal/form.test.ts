@@ -164,9 +164,8 @@ describe('dirtyGroups', () => {
     draft.presentationKey = 'motos_sport'
     draft.sections.tracking = false
     draft.info.hours = 'Seg a sex'
-    draft.pix.key = '12345678909'
 
-    expect(dirtyGroups(draft, saved)).toEqual(['identidade', 'catalogo', 'informacoes', 'pagamento'])
+    expect(dirtyGroups(draft, saved)).toEqual(['identidade', 'catalogo', 'informacoes'])
   })
 
   it('sees the colour as Identidade e cores, and the hero and the point as Banner principal', () => {

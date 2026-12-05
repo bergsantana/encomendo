@@ -231,6 +231,8 @@ export const problemCodes = {
   item_unavailable: [409, 'Há item arquivado no pedido.'],
   idempotency_key_reused: [422, 'Esta chave já foi usada em outro pedido.'],
   phone_taken: [409, 'Já existe um cliente com este WhatsApp.'],
+  online_payment_only: [409, 'Pagamento só pelo Asaas.'],
+  store_not_taking_orders: [409, 'A loja não recebe pedidos.'],
 } as const
 
 /** ProblemCode is a code `orderProblem` knows. */

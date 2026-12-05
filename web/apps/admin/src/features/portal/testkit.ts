@@ -221,9 +221,6 @@ export function serve(backend: Backend = {}) {
       ),
     ),
     http.put('*/api/v1/admin/portal/info', async ({ request }) => HttpResponse.json(await save('info', request, (body) => ({ info: body.info as Storefront['info'] })))),
-    http.put('*/api/v1/admin/portal/pix', async ({ request }) =>
-      HttpResponse.json(await save('pix', request, (body) => (body.pix === null ? { pix: undefined } : { pix: body.pix as Storefront['pix'] }))),
-    ),
     http.post('*/api/v1/admin/portal/publish', async ({ request }) => HttpResponse.json(await save('publish', request, () => ({ published: true, publishedAt: '2026-11-28T12:00:00Z' })))),
     http.post('*/api/v1/admin/portal/unpublish', async ({ request }) => HttpResponse.json(await save('unpublish', request, () => ({ published: false })))),
     http.post('*/api/v1/admin/portal/photo-uploads', async ({ request }) => {

@@ -11,9 +11,7 @@ import { BaseButton, PageSection } from '@encomendo/ui'
 import { storeToRefs } from 'pinia'
 import { onMounted, ref } from 'vue'
 
-import PaysAtCheckoutSuggestion from '../components/PaysAtCheckoutSuggestion.vue'
 import { usePermission } from '../../../composables/usePermission'
-import { useSettingsStore } from '../store'
 import AccountOptions from './AccountOptions.vue'
 import AccountStatus from './AccountStatus.vue'
 import FeeSummary from './FeeSummary.vue'
@@ -28,9 +26,6 @@ const { account, available, loadError, busy, notice, error, thisMonth, months, m
 const canUnlink = usePermission('payment:account')
 
 const terms = ref(false)
-// The suggestion to pay at checkout is also here, once the account is approved (ADR 0046).
-const settingsStore = useSettingsStore()
-const { settings, payingChoice, payingError } = storeToRefs(settingsStore)
 
 onMounted(() => store.open())
 
@@ -85,6 +80,7 @@ async function acceptTerms(): Promise<void> {
       <OpenAccount
         v-if="!account.exists"
         :busy="createBusy"
+        :fee-basis-points="account.feeBasisPoints"
         :error="createError"
         :field-errors="createFieldErrors"
         @submit="(draft, accepted) => store.createAccount(draft, accepted)"
@@ -108,23 +104,19 @@ async function acceptTerms(): Promise<void> {
             @refresh="store.refresh()"
           />
           <template v-if="account.approved">
-            <PaysAtCheckoutSuggestion
-              v-if="settings?.paysAtCheckoutSuggested === true"
-              :busy="payingChoice"
-              :error="payingError"
-              @choose="settingsStore.choosePaysAtCheckout($event)"
-            />
             <AccountOptions
               :account="account"
               :busy="busy"
               @installment-cost="store.chooseInstallmentCost($event)"
               @anticipation="store.setAnticipation($event)"
+              @anticipation-payer="store.setAnticipationPayer($event)"
             />
             <FeeSummary
               :this-month="thisMonth"
               :months="months"
               :months-error="monthsError"
               :currency="account.minimum.currency"
+              :fee-basis-points="account.feeBasisPoints"
               @open-months="store.openMonths()"
             />
           </template>
@@ -170,9 +162,6 @@ p {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--enc-space-4);
   align-items: start;
-}
-.sheets > :deep(.suggestion) {
-  grid-column: 1 / -1;
 }
 @media (min-width: 1100px) {
   .sheets {

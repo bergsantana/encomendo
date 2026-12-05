@@ -6,7 +6,9 @@
  * and one group of actions: "Abrir" and "Copiar" for the address, "Ver prévia"
  * and "Publicar" or "Tirar do ar". The publication state and the save state
  * are separate facts: an unsaved field never makes a live store a draft
- * (ADR 0036). It only shows and asks; the view decides what each ask does.
+ * (ADR 0036). A live page whose store has no approved Asaas account says it
+ * does not take orders yet, with "Ir para Pagamento" for the Dono (ADR 0048).
+ * It only shows and asks; the view decides what each ask does.
  *
  * "Ver prévia" opens the preview as a full-screen sheet and shows only below
  * 901 px, where the preview no longer fits beside the form. "Computador" and
@@ -16,10 +18,11 @@
  */
 import { BaseButton, IconCheck, IconCopy, IconExternalLink, IconWorldOff, IconX, PageHeader } from '@encomendo/ui'
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import type { SaveState } from '../store'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /** host is the store's address without the scheme, such as "altarpm.encomendo.com.br". */
   host: string
   /** address is the store page's safe `https` link, or undefined when there is none to open. */
@@ -33,7 +36,11 @@ const props = defineProps<{
   /** copied is the answer of "Copiar": true, false (the browser refused) or null. */
   copied: boolean | null
   busy: boolean
-}>()
+  /** takesOrders is false when the store has no approved Asaas account (`Storefront.onlinePaymentApproved`), so its page takes no orders (ADR 0048). */
+  takesOrders?: boolean
+  /** canOpenPayment offers "Ir para Pagamento", which only the Dono may open. */
+  canOpenPayment?: boolean
+}>(), { takesOrders: true, canOpenPayment: false })
 
 const emit = defineEmits<{
   copy: []
@@ -142,6 +149,17 @@ const saveText = computed(() => {
       </template>
     </PageHeader>
 
+    <p
+      v-if="published && !takesOrders"
+      class="not-taking"
+    >
+      A página está no ar, mas ainda não recebe pedidos: a conta do Asaas não está aprovada.
+      <RouterLink
+        v-if="canOpenPayment"
+        :to="{ name: 'settings', hash: '#pagamento' }"
+      >Ir para Pagamento</RouterLink>
+    </p>
+
     <div
       v-if="conflict !== null || copied !== null"
       class="messages"
@@ -204,6 +222,9 @@ p {
   color: var(--enc-status-neutral-text);
   border: 1px solid var(--enc-hairline);
 }
+.not-taking {
+  color: var(--enc-ink-secondary);
+}
 .save-state {
   font-weight: 600;
 }
@@ -259,6 +280,12 @@ p {
  * form starts on the first screen.
  */
 @media (max-width: 640px) {
+  /* The link is a thumb target on a phone: as tall as a control, text centred. */
+  .not-taking a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--enc-control-height);
+  }
   /* The address and the style wrap onto their own lines: a separator left at a line's end would dangle. */
   .facts > [aria-hidden='true'] {
     display: none;

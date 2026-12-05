@@ -11,10 +11,14 @@
 import { BaseButton, BaseInput, BaseSelect } from '@encomendo/ui'
 import { computed, reactive, ref, useId } from 'vue'
 
+import { formatFeeRate } from '../../../format'
+
 import { type AccountDraft, companyTypes, emptyAccountDraft, isCompanyType } from './accountForm'
 
 const props = defineProps<{
   busy: boolean
+  /** feeBasisPoints is the store's Taxa do Encomendo for the terms step ("1%" by default, ADR 0048). */
+  feeBasisPoints: number
   /** error is the message above the form; `fieldErrors` the ones next to the fields. */
   error: string | null
   fieldErrors: Readonly<Record<string, string>>
@@ -44,6 +48,9 @@ function chooseCompanyType(value: string): void {
 <template>
   <div class="open">
     <p>Receba Pix e cartão pela página da loja e por link de pagamento. O dinheiro cai na conta da loja no Asaas.</p>
+    <p class="hint">
+      Sem a conta aprovada, a página da loja fica no ar, mas não recebe pedidos.
+    </p>
     <BaseButton
       v-if="!started"
       variant="primary"
@@ -69,7 +76,7 @@ function chooseCompanyType(value: string): void {
       <fieldset class="step">
         <legend>Termos</legend>
         <p :id="termsHint">
-          O Encomendo cria uma conta no Asaas em nome da loja. Em cada pagamento online, 1% fica com o Encomendo (Taxa do Encomendo); o restante, menos as tarifas do Asaas, é da loja.
+          O Encomendo cria uma conta no Asaas em nome da loja. Em cada pagamento online, {{ formatFeeRate(feeBasisPoints) }} fica com o Encomendo (Taxa do Encomendo); o restante, menos as tarifas do Asaas, é da loja.
         </p>
         <label class="enc-check">
           <input
@@ -218,6 +225,10 @@ function chooseCompanyType(value: string): void {
 }
 .open {
   align-self: stretch;
+}
+.hint {
+  margin: 0;
+  color: var(--enc-ink-secondary);
 }
 /* The two steps sit side by side from 1100 px; the DOM order (Termos, then Dados da conta) is the reading order. */
 .steps {

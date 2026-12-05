@@ -16,6 +16,7 @@ import {
   refundOrderCharge,
   sendChargeLink,
   setPaymentAnticipation,
+  setPaymentAnticipationPayer,
   setPaymentInstallmentCost,
   unlinkPaymentAccount,
 } from './payments'
@@ -107,6 +108,20 @@ describe('payments', () => {
     expect(seen[2]?.body).toEqual({ enabled: true })
     expect(seen[3]?.body).toEqual({ installmentCost: 'client' })
     expect(seen[4]?.body).toEqual({ version: 2 })
+  })
+
+  it('sets "Taxa de antecipação" with the action\'s Idempotency-Key', async () => {
+    let seen: { key: string | null; body: unknown } | null = null
+    server.use(
+      http.put(`${base}/api/v1/admin/payments/account/anticipation-payer`, async ({ request }) => {
+        seen = { key: request.headers.get('Idempotency-Key'), body: await request.json() }
+        return HttpResponse.json(account)
+      }),
+    )
+
+    await setPaymentAnticipationPayer(client, 'client', 'key-1')
+
+    expect(seen).toEqual({ key: 'key-1', body: { payer: 'client' } })
   })
 
   it('reads the fees with the months asked, and the attention list', async () => {
