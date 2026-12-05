@@ -646,6 +646,20 @@ func TestParseBillingEnvelope(t *testing.T) {
 	}
 }
 
+// The handler's parser keeps the envelope and leaves the body to the
+// handler.
+func TestParseBillingDelivery(t *testing.T) {
+	t.Parallel()
+	d, err := asaas.ParseBillingDelivery(fixture(t, "billing_webhook_payment_confirmed.json"))
+	if err != nil || d.EventID != "evt_9f2b7c1d4a8e6b3f5c0d2a1e7b9c4d6f&412345678" || d.EventType != "PAYMENT_CONFIRMED" ||
+		d.CustomerID != "cus_000005219700" || d.Body != nil {
+		t.Errorf("delivery = %+v, %v", d, err)
+	}
+	if _, err := asaas.ParseBillingDelivery([]byte(`not json`)); !errors.Is(err, asaas.ErrBadWebhook) {
+		t.Errorf("a broken body = %v, want ErrBadWebhook", err)
+	}
+}
+
 func TestBilling_ListsAsAsaasWritesThem(t *testing.T) {
 	t.Parallel()
 	b, _ := inline(t, 200, string(fixture(t, "billing_installment_payments.json")))

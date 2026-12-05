@@ -52,10 +52,8 @@ func newWorkerPorts(db *postgres.DB, cache *redis.Client, docs postgres.Document
 	return workerPorts{
 		tx: tx, clock: system.NewClock(), ids: system.NewIDs(), cache: redis.NewCache(cache, log),
 		defaults: apptenancy.NewDefaults(postgres.NewTenants(), tx), docs: docs,
-		// Billing is not wired into the worker yet (docs/plans/plans-and-billing.md,
-		// PR 9): every feature is included, as ADR 0049 C16 says of
-		// BILLING_ENABLED off. PR 9 gives it inproc.NewPlanFeatures over
-		// app/billing before the flag may be turned on.
+		// Every feature until buildWorker wires billing (buildBilling), as ADR
+		// 0049 C16 says of BILLING_ENABLED off.
 		plan: inproc.BillingOff{},
 	}
 }

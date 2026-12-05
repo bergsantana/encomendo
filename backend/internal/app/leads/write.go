@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
 	"github.com/bergsantana/encomendo/backend/internal/domain/leads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
@@ -72,6 +73,14 @@ func (s *Service) change(ctx context.Context, perm identity.Permission, in Versi
 	return s.changeThen(ctx, perm, in, do, nil)
 }
 
+// leadChange is one staff change of a lead: do changes it and reports
+// whether anything changed; after, when set, runs in the same transaction
+// once the changed lead is saved.
+type leadChange struct {
+	do    func(*leads.Lead, shared.Principal) (bool, error)
+	after func(context.Context, shared.Principal) error
+}
+
 // changeThen is change with after, run in the same transaction once the
 // lead is saved, when it changed.
 func (s *Service) changeThen(ctx context.Context, perm identity.Permission, in VersionInput, do func(*leads.Lead, shared.Principal) (bool, error), after func(context.Context, shared.Principal) error) (View, error) {
@@ -79,13 +88,19 @@ func (s *Service) changeThen(ctx context.Context, perm identity.Permission, in V
 	if err != nil {
 		return View{}, err
 	}
+	return s.changeAs(ctx, by, in, leadChange{do: do, after: after})
+}
+
+// changeAs runs ch for by, already authorized, on the lead at in's
+// version, and answers its page.
+func (s *Service) changeAs(ctx context.Context, by shared.Principal, in VersionInput, ch leadChange) (View, error) {
 	var out View
-	err = s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
+	err := s.d.Tx.WithinTx(ctx, func(ctx context.Context) error {
 		l, err := s.leadAt(ctx, in.ID, in.Version)
 		if err != nil {
 			return err
 		}
-		changed, err := do(l, by)
+		changed, err := ch.do(l, by)
 		if err != nil {
 			return err
 		}
@@ -93,8 +108,8 @@ func (s *Service) changeThen(ctx context.Context, perm identity.Permission, in V
 			if err := s.d.Leads.Update(ctx, l); err != nil {
 				return fmt.Errorf("save the lead: %w", err)
 			}
-			if after != nil {
-				if err := after(ctx, by); err != nil {
+			if ch.after != nil {
+				if err := ch.after(ctx, by); err != nil {
 					return err
 				}
 			}
@@ -134,14 +149,21 @@ func (s *Service) Move(ctx context.Context, in MoveInput) (View, error) {
 // The open aceite de novidades of the erased number closes as erased, by
 // the member, in the same transaction: the approved notice promises the
 // contact is gone (ADR 0043, phase 5).
+//
+// It works whatever the plan: a person's right to have their data erased
+// (LGPD) does not depend on what the store pays (ADR 0049 section 9).
 func (s *Service) Anonymize(ctx context.Context, in VersionInput) (View, error) {
+	by, err := authz.Require(ctx, identity.PermOrderManage)
+	if err != nil {
+		return View{}, err
+	}
 	var phone string
-	return s.changeThen(ctx, identity.PermOrderManage, in, func(l *leads.Lead, by shared.Principal) (bool, error) {
+	return s.changeAs(ctx, by, in, leadChange{do: func(l *leads.Lead, by shared.Principal) (bool, error) {
 		phone = l.Phone()
 		return l.Anonymize(by.UserID(), s.d.Clock.Now()), nil
-	}, func(ctx context.Context, by shared.Principal) error {
+	}, after: func(ctx context.Context, by shared.Principal) error {
 		return s.closeNews(ctx, phone, by.UserID())
-	})
+	}})
 }
 
 // closeNews closes the open aceite of an erased lead's number, when the

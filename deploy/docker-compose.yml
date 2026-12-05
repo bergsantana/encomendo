@@ -36,6 +36,17 @@ x-asaas-local: &asaas-local
   PAYMENT_ACCOUNT_KEYS: dev:ZGV2LW9ubHktcGF5bWVudC1hY2NvdW50LWtleS0zMmI=
   # The anticipation table used when Asaas reports no rate (ADR 0048).
   ASAAS_ANTICIPATION_RATES: ${ASAAS_ANTICIPATION_RATES:-200,249}
+  # Plans and billing on Encomendo's own (parent) account (ADR 0049), against
+  # the same fake. Off by default; to run it set BILLING_ENABLED=true and
+  # COMPOSE_PROFILES=payments in .env (ASAAS_ENABLED may stay off). The worker
+  # registers the parent webhook at http://api:8080/api/v1/webhooks/asaas-billing
+  # with this token (EnsureWebhook), and the fake delivers the parent's events
+  # there with it. The token is the development one, refused outside
+  # development; no trial starts before BILLING_LIVE_SINCE.
+  BILLING_ENABLED: ${BILLING_ENABLED:-false}
+  BILLING_LIVE_SINCE: ${BILLING_LIVE_SINCE:-2026-12-01}
+  ASAAS_BILLING_WEBHOOK_TOKEN: ${ASAAS_BILLING_WEBHOOK_TOKEN:-encomendo-dev-asaas-billing-webhook-token}
+  ASAAS_BILLING_WEBHOOK_EMAIL: ${ASAAS_BILLING_WEBHOOK_EMAIL:-ops@encomendo.test}
 
 # Shipping against the fake Melhor Envio (ADR 0038, amendment A16), for local
 # stacks and the shipping e2e only. MELHOR_ENVIO_ENABLED is off by default,

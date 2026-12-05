@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	appshared "github.com/bergsantana/encomendo/backend/internal/app/shared"
+	"github.com/bergsantana/encomendo/backend/internal/app/shared/authz"
 	"github.com/bergsantana/encomendo/backend/internal/domain/ads"
 	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/identity"
@@ -470,8 +471,10 @@ func findAsset(list []ads.Asset, id string) (ads.Asset, bool) {
 // (Meta down or refusing changes nothing), and deletes the connection. It
 // needs ads:connect and META_ENABLED (ErrMetaOff). A store with no
 // connection is no error. Ads already running stay in Meta (ADR 0043).
+// It works whatever the plan, so a store that lost Anúncios can still
+// revoke Encomendo's access to its Meta business (ADR 0049 section 9).
 func (s *Service) Disconnect(ctx context.Context) error {
-	if _, err := s.require(ctx, identity.PermAdsConnect); err != nil {
+	if _, err := authz.Require(ctx, identity.PermAdsConnect); err != nil {
 		return err
 	}
 	if s.d.Connector == nil {

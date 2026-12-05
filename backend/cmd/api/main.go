@@ -29,6 +29,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/system"
 	appads "github.com/bergsantana/encomendo/backend/internal/app/ads"
 	appaudit "github.com/bergsantana/encomendo/backend/internal/app/audit"
+	appbilling "github.com/bergsantana/encomendo/backend/internal/app/billing"
 	appcampaigns "github.com/bergsantana/encomendo/backend/internal/app/campaigns"
 	appcatalog "github.com/bergsantana/encomendo/backend/internal/app/catalog"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
@@ -153,7 +154,12 @@ type services struct {
 	// campaigns is Campanhas de WhatsApp (ADR 0043, phase 5); nil unless
 	// META_ENABLED is on, and its routes are served only with
 	// META_WHATSAPP_CONFIG_ID too.
-	campaigns  *appcampaigns.Service
+	campaigns *appcampaigns.Service
+	// billing is plans and billing (ADR 0049); nil unless BILLING_ENABLED
+	// is on, and then every billing route answers 404. plan answers the
+	// router's plan check: app/billing's, or every feature with billing off.
+	billing    *appbilling.Service
+	plan       storePlan
 	photos     *storage.S3
 	tokens     *auth.AccessTokens
 	limiter    ratelimit.Limiter
@@ -175,13 +181,7 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
-	if h.AsaasWebhook, err = buildWebhookIf(cfg, log, w.db, svc); err != nil {
-		return nil, err
-	}
-	if h.MelhorEnvioCallback, h.MelhorEnvioWebhook, err = buildMelhorEnvioIf(cfg, log, w.db, svc); err != nil {
-		return nil, err
-	}
-	if err := buildMetaHandlersIf(cfg, log, w.db, svc, &h); err != nil {
+	if err := buildSwitchedHandlers(cfg, log, w.db, svc, &h); err != nil {
 		return nil, err
 	}
 	h.Health = handler.NewHealth(log, readinessTimeout,
@@ -220,7 +220,30 @@ func buildRouter(cfg config.Config, log *slog.Logger, w wiring) (http.Handler, e
 		ClientGuard: middleware.CrossOriginSelf(hosts, log),
 		ContaGuard:  middleware.CrossOriginConta(hosts, log),
 		Storefront:  storefront,
+		Plans:       svc.plan,
 	})
+}
+
+// buildSwitchedHandlers builds onto h the handlers a setting switches on
+// (ASAAS_ENABLED, MELHOR_ENVIO_ENABLED, META_ENABLED, BILLING_ENABLED): the
+// public webhooks and callbacks, Anúncios and Interessados, and
+// Configurações › Plano. Each stays nil with its setting off.
+func buildSwitchedHandlers(cfg config.Config, log *slog.Logger, db *postgres.DB, svc services, h *apihttp.Handlers) error {
+	var err error
+	if h.AsaasWebhook, err = buildWebhookIf(cfg, log, db, svc); err != nil {
+		return err
+	}
+	if h.MelhorEnvioCallback, h.MelhorEnvioWebhook, err = buildMelhorEnvioIf(cfg, log, db, svc); err != nil {
+		return err
+	}
+	if err := buildMetaHandlersIf(cfg, log, db, svc, h); err != nil {
+		return err
+	}
+	if h.Billing, err = buildBillingHandlerIf(log, svc.billing); err != nil {
+		return err
+	}
+	h.BillingWebhook, err = buildBillingWebhookIf(cfg, log, db, svc)
+	return err
 }
 
 // slugPolicy is the one rule of store addresses: the reserved labels plus
@@ -398,15 +421,17 @@ func buildTokens(cfg config.Config, log *slog.Logger, clock appshared.Clock) (*a
 }
 
 func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (services, error) {
-	clock, ids, secrets := system.NewClock(), system.NewIDs(), auth.NewSecrets()
+	clock := system.NewClock()
 	tokens, hasher, err := buildTokens(cfg, log, clock)
 	if err != nil {
 		return services{}, err
 	}
-	tx := postgres.NewTxManager(w.db)
-	base := basePorts{tx: tx, ids: ids, cache: redis.NewCache(w.cache, log), clock: clock, secrets: secrets, docs: w.docs}
+	base, billing, err := withBilling(cfg.Billing, log, basePortsOf(w, log, clock))
+	if err != nil {
+		return services{}, err
+	}
 	users := postgres.NewUsers()
-	workflows := appworkflow.NewService(postgres.NewWorkflows(), tx, base.cache)
+	workflows := appworkflow.NewService(postgres.NewWorkflows(), base.tx, base.cache)
 	tenancyDeps := buildTenancyDeps(cfg, w, base, users, workflows)
 	lookup := apptenancy.NewLookup(tenancyDeps)
 	identityDeps := identityDepsFor(cfg, w, base, identityParts{users: users, lookup: lookup, hasher: hasher, tokens: tokens, log: log})
@@ -454,8 +479,17 @@ func buildServices(cfg config.Config, log *slog.Logger, w wiring, l limits) (ser
 		ads: ads, leads: leads, campaigns: campaigns, identity: identity, clients: clients, tenancy: tenancySvc, catalog: catalog, suppliers: suppliers,
 		workflows: workflows, customers: customers, orders: orders, purchasing: purchasing, inventory: inventory, production: production, tokens: tokens,
 		portal: store.portal, storefront: store.storefront, clientarea: store.clientarea, photos: photos, audit: audit,
-		charge: store.charge, shipping: shippingSide.service, names: shippingSide.names,
+		charge: store.charge, shipping: shippingSide.service, names: shippingSide.names, billing: billing, plan: base.plan,
 	}, nil
+}
+
+// basePortsOf are the shared ports over w and clock, before billing gives
+// them the plan.
+func basePortsOf(w wiring, log *slog.Logger, clock appshared.Clock) basePorts {
+	return basePorts{
+		tx: postgres.NewTxManager(w.db), ids: system.NewIDs(), cache: redis.NewCache(w.cache, log), clock: clock,
+		secrets: auth.NewSecrets(), docs: w.docs,
+	}
 }
 
 // identityParts are what the identity context is built from besides the
@@ -614,6 +648,9 @@ type basePorts struct {
 	secrets appshared.SecretGenerator
 	// docs seals the clients' CPFs and CNPJs (PERSONAL_DATA_KEYS, ADR 0042).
 	docs postgres.DocumentBox
+	// plan is what the contexts billing gates ask of a store's plan (ADR
+	// 0049 section 9), built first by buildBilling.
+	plan storePlan
 }
 
 // orderContexts are the services the order context reads through inproc

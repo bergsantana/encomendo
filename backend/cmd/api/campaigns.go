@@ -53,7 +53,7 @@ func buildCampaigns(cfg config.Config, log *slog.Logger, base basePorts, w wirin
 	}
 	directory := inproc.NewTenancyUsers(appidentity.NewDirectory(c.users))
 	d := appcampaigns.Deps{
-		Config: conf, Plan: billingPlan(), StorePlan: billingPlan(), Vault: vault, States: redis.NewWhatsAppSignupStates(w.cache),
+		Config: conf, Plan: base.plan, StorePlan: base.plan, Vault: vault, States: redis.NewWhatsAppSignupStates(w.cache),
 		Access:   inproc.NewCampaignsAccess(inproc.NewAdsAccess(postgres.NewTenants(), postgres.NewMembers(), directory)),
 		Accounts: postgres.NewWhatsAppAccounts(), Consents: postgres.NewConsents(), Templates: postgres.NewMessageTemplates(),
 		Campaigns: postgres.NewCampaigns(), Recipients: postgres.NewCampaignRecipients(base.ids),
@@ -90,7 +90,7 @@ func buildMetaSide(cfg config.Config, log *slog.Logger, base basePorts, w wiring
 		return metaSide{}, err
 	}
 	measuring, err := appads.NewMeasuring(appads.MeasuringDeps{
-		Reads: postgres.NewMeasuringReads(), Queue: postgres.NewConversionQueue(), Plan: billingPlan(), Cache: base.cache,
+		Reads: postgres.NewMeasuringReads(), Queue: postgres.NewConversionQueue(), Plan: base.plan, Cache: base.cache,
 		Tx: base.tx, Clock: base.clock,
 	})
 	if err != nil {

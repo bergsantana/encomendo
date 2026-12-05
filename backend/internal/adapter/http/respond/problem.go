@@ -388,6 +388,9 @@ func problemFor(err error) Problem {
 		if p, ok := campaignsProblemFor(err); ok {
 			return p
 		}
+		if p, ok := billingProblemFor(err); ok {
+			return p
+		}
 	}
 	switch {
 	case errors.Is(err, context.Canceled):

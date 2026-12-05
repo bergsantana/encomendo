@@ -12,10 +12,10 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
-// AdColumns reads an ads row (0035) into Ad. budget_changes, a
+// AdColumns reads an ads row (0035, paused_for from 0047) into Ad. budget_changes, a
 // timestamptz[], is read as a JSON list of RFC 3339 instants.
 const AdColumns = "tenant_id, id, kind, name, text, headline, welcome_message, lead_form_asks_email, " +
-	"lead_form_asks_opt_in, target_kind, target_id, photo_source, photo_id, status, rejection_reason, issue, " +
+	"lead_form_asks_opt_in, target_kind, target_id, photo_source, photo_id, status, rejection_reason, issue, paused_for, " +
 	"daily_budget_cents, currency, area_city_key, area_city_name, area_region, area_radius_km, area_lat, area_lng, " +
 	"starts_on, ends_on, meta_image_hash, meta_lead_form_id, meta_campaign_id, meta_adset_id, meta_creative_id, " +
 	"meta_ad_id, submitting_since, COALESCE(array_to_json(budget_changes)::text, '[]') AS budget_changes, " +
@@ -41,6 +41,7 @@ type Ad struct {
 	Status             string     `gorm:"column:status"`
 	RejectionReason    *string    `gorm:"column:rejection_reason"`
 	Issue              *string    `gorm:"column:issue"`
+	PausedFor          *string    `gorm:"column:paused_for"`
 	DailyBudgetCents   int64      `gorm:"column:daily_budget_cents"`
 	Currency           string     `gorm:"column:currency"`
 	AreaCityKey        string     `gorm:"column:area_city_key"`
@@ -90,8 +91,9 @@ func AdFromRecord(r ads.Record) Ad {
 		TenantID: s.TenantID.String(), ID: s.ID.String(), Kind: string(s.Kind), Name: s.Name, Text: s.Text,
 		Headline: textOrNil(s.Creative.Headline), WelcomeMessage: textOrNil(s.Creative.WelcomeMessage),
 		TargetKind: string(s.Target.Kind), PhotoSource: string(s.Photo.Source), Status: string(r.Status),
-		RejectionReason: textOrNil(r.Reason), Issue: textOrNil(string(r.Issue)), DailyBudgetCents: s.Budget.Daily().Cents(),
-		Currency: s.Budget.Daily().Currency(), AreaCityKey: s.Area.CityKey(), AreaCityName: s.Area.Name(),
+		RejectionReason: textOrNil(r.Reason), Issue: textOrNil(string(r.Issue)), PausedFor: textOrNil(string(r.PausedFor)),
+		DailyBudgetCents: s.Budget.Daily().Cents(), Currency: s.Budget.Daily().Currency(),
+		AreaCityKey: s.Area.CityKey(), AreaCityName: s.Area.Name(),
 		AreaRegion: textOrNil(s.Area.Region()), AreaRadiusKm: s.Area.RadiusKm(), StartsOn: dateValue(s.Schedule.Start()),
 		EndsOn: dateOrNil(s.Schedule.End()), SubmittingSince: timeOrNil(r.Submitting), BudgetChanges: changesText(r.BudgetChanges),
 		ResultsFetchedAt: timeOrNil(r.FetchedAt), EndedAt: timeOrNil(r.EndedAt), CreatedBy: s.CreatedBy.String(),
@@ -157,8 +159,8 @@ func (m Ad) InsertValues() map[string]any {
 	return v
 }
 
-// UpdateValues returns the columns an update may change (0035's grant),
-// with the new version.
+// UpdateValues returns the columns an update may change (0035's grant,
+// paused_for from 0047's), with the new version.
 func (m Ad) UpdateValues(version int) map[string]any {
 	return map[string]any{
 		"status": m.Status, "rejection_reason": nilable(m.RejectionReason), "issue": nilable(m.Issue),
@@ -170,7 +172,7 @@ func (m Ad) UpdateValues(version int) map[string]any {
 		"total_reach": nilable(m.TotalReach), "total_impressions": m.TotalImpressions, "total_clicks": m.TotalClicks,
 		"total_conversations": m.TotalConversations, "total_leads": m.TotalLeads,
 		"results_fetched_at": nilable(m.ResultsFetchedAt), "ended_at": nilable(m.EndedAt), "version": version,
-		"updated_at": m.UpdatedAt,
+		"updated_at": m.UpdatedAt, "paused_for": nilable(m.PausedFor),
 	}
 }
 
@@ -195,6 +197,7 @@ func (m Ad) ToRecord() (ads.Record, error) {
 	}
 	return ads.Record{
 		Spec: spec, Status: ads.Status(m.Status), Reason: deref(m.RejectionReason), Issue: ads.Issue(deref(m.Issue)),
+		PausedFor: ads.PauseCause(deref(m.PausedFor)),
 		Progress: ads.Progress{ImageHash: deref(m.MetaImageHash), LeadFormID: deref(m.MetaLeadFormID), Refs: ads.MetaRefs{
 			CampaignID: deref(m.MetaCampaignID), AdSetID: deref(m.MetaAdSetID), CreativeID: deref(m.MetaCreativeID), AdID: deref(m.MetaAdID),
 		}},

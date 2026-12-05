@@ -12,6 +12,7 @@ import (
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/middleware"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/ratelimit"
 	"github.com/bergsantana/encomendo/backend/internal/adapter/http/respond"
+	"github.com/bergsantana/encomendo/backend/internal/domain/billing"
 	"github.com/bergsantana/encomendo/backend/internal/domain/shared"
 )
 
@@ -86,6 +87,13 @@ type Handlers struct {
 	// (META_ENABLED and META_WHATSAPP_CONFIG_ID): every route then answers
 	// 404 behind authn and the suspended-store check.
 	Campaigns *handler.Campaigns
+	// Billing is Configurações › Plano (ADR 0049 section 13): GET
+	// /api/v1/admin/plan and the routes under /api/v1/admin/billing.
+	// BillingWebhook is the parent account's webhook. Both are nil unless
+	// BILLING_ENABLED is on: the admin routes then answer 404 behind authn
+	// and the store checks, and the webhook is not registered.
+	Billing        *handler.Billing
+	BillingWebhook *handler.BillingWebhook
 }
 
 // hasAdmin reports whether any group of /api/v1/admin routes is set.
@@ -93,8 +101,12 @@ func (h Handlers) hasAdmin() bool {
 	return h.Portal != nil || h.Tenancy != nil || h.Catalog != nil || h.Suppliers != nil || h.Workflows != nil ||
 		h.Customers != nil || h.Orders != nil || h.Today != nil || h.Finance != nil || h.Purchasing != nil ||
 		h.Inventory != nil || h.Production != nil || h.Audit != nil || h.Membership != nil || h.Payments != nil || h.Shipping != nil ||
-		h.Ads != nil || h.Leads != nil || h.Campaigns != nil
+		h.Ads != nil || h.Leads != nil || h.Campaigns != nil || h.Billing != nil
 }
+
+// gatesPlans reports whether any group the plan gates is served (ADR 0049
+// section 9): only then does the router need the plan.
+func (h Handlers) gatesPlans() bool { return h.Ads != nil || h.Leads != nil || h.Campaigns != nil }
 
 // RouterOptions configure the middleware stack.
 type RouterOptions struct {
@@ -125,6 +137,11 @@ type RouterOptions struct {
 	// Storefront resolves the store of a store page Host. Required with
 	// Handlers.Store, with Authn and ClientGuard.
 	Storefront *middleware.Storefront
+	// Plans answers whether a store's plan includes Anúncios, Interessados
+	// and Campanhas (ADR 0049 section 9): middleware.PlanFeature asks it on
+	// their routes, after the store check. Required when any of those groups
+	// is served.
+	Plans middleware.PlanFeatures
 }
 
 // NewRouter returns the API handler: every route, wrapped in the middleware
@@ -186,6 +203,9 @@ func checkOptions(h Handlers, opts RouterOptions) error {
 	if h.hasAdmin() && (opts.Authn == nil || opts.Stores == nil) {
 		return errors.New("router: the admin routes need authn and the suspended-store check")
 	}
+	if h.gatesPlans() && opts.Plans == nil {
+		return errors.New("router: the ads, leads and campaigns routes need the plan (ADR 0049 section 9)")
+	}
 	if err := checkClientOptions(h, opts); err != nil {
 		return err
 	}
@@ -217,6 +237,9 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 		mountAdmin(routes, h, opts, storeChecks{
 			active:      middleware.ActiveStore(opts.Stores, log),
 			whileUnpaid: middleware.ActiveStoreWhileUnpaid(opts.Stores, log),
+			plan: func(f billing.Feature) middleware.Middleware {
+				return middleware.PlanFeature(opts.Plans, f, log)
+			},
 		})
 	}
 	if h.AsaasWebhook != nil {
@@ -233,6 +256,9 @@ func buildRouter(log *slog.Logger, h Handlers, opts RouterOptions) (http.Handler
 	}
 	if h.MetaWebhook != nil {
 		mountMetaWebhook(routes, h.MetaWebhook)
+	}
+	if h.BillingWebhook != nil {
+		mountBillingWebhook(routes, h.BillingWebhook)
 	}
 
 	return middleware.Chain(withProblemFallback(routes.mux),
@@ -297,6 +323,15 @@ func mountMetaWebhook(routes *routeTable, h *handler.MetaWebhook) {
 	rules := []ratelimit.Rule{ratelimit.MetaWebhookByIP}
 	routes.handle("GET /api/v1/webhooks/meta", rules, http.HandlerFunc(h.Verify), middleware.Deadline(webhookDeadline))
 	routes.handle("POST /api/v1/webhooks/meta", rules, http.HandlerFunc(h.Receive), middleware.Deadline(webhookDeadline))
+}
+
+// mountBillingWebhook mounts the parent account's webhook (ADR 0049 section
+// 10). Public, with no session and no store host; its per-IP limit is
+// counted by the handler itself before it reads the token or the body
+// (ratelimit.BillingWebhookByIP), so only the deadline is in front of it.
+func mountBillingWebhook(routes *routeTable, h *handler.BillingWebhook) {
+	routes.handle("POST /api/v1/webhooks/asaas-billing", []ratelimit.Rule{ratelimit.BillingWebhookByIP}, h,
+		middleware.Deadline(webhookDeadline))
 }
 
 // authRoute is one /auth operation and the per-IP rule in front of it, if
@@ -499,10 +534,96 @@ func switchedRoutes(h Handlers) map[string]http.HandlerFunc {
 	if h.Campaigns != nil {
 		campaigns = campaignsRoutes(h.Campaigns)
 	}
+	billingGroup := billingOff()
+	if h.Billing != nil {
+		billingGroup = billingRoutes(h.Billing)
+	}
 	maps.Copy(routes, ads)
 	maps.Copy(routes, leads)
 	maps.Copy(routes, campaigns)
+	maps.Copy(routes, billingGroup)
 	return routes
+}
+
+// billingRoutes are Configurações › Plano (ADR 0049 section 13), served
+// with BILLING_ENABLED on: the plan every role reads, and the Dono's
+// billing. Staff data only: none is mounted on the store page, tracking or
+// client area routes, so a client never learns of the store's bill.
+func billingRoutes(b *handler.Billing) map[string]http.HandlerFunc {
+	const (
+		base    = "/api/v1/admin/billing"
+		invoice = base + "/invoices/{invoiceId}"
+	)
+	return map[string]http.HandlerFunc{
+		"GET /api/v1/admin/plan":                b.Plan,
+		"GET " + base:                           b.Get,
+		"PUT " + base + "/details":              b.SetDetails,
+		"POST " + base + "/plan-change/preview": b.PreviewChange,
+		"PUT " + base + "/plan":                 b.ChangePlan,
+		"DELETE " + base + "/plan-change":       b.CancelChange,
+		"POST " + base + "/cancel":              b.RequestCancel,
+		"DELETE " + base + "/cancel":            b.WithdrawCancel,
+		"GET " + base + "/invoices":             b.ListInvoices,
+		"GET " + invoice + "/installments":      b.InstallmentLines,
+		"POST " + invoice + "/pay":              b.Pay,
+	}
+}
+
+// billingOff mounts every billing route with the router's 404 while
+// BILLING_ENABLED is off (C16), behind authn and the store checks like
+// every admin route. The web reads the 404 of GET /api/v1/admin/plan as
+// "everything included".
+func billingOff() map[string]http.HandlerFunc {
+	// The zero handler only lends its route patterns; none of its methods runs.
+	off := billingRoutes(&handler.Billing{})
+	for pattern := range off {
+		off[pattern] = notFound
+	}
+	return off
+}
+
+// planExempt are the routes of the plan-gated groups that work whatever
+// the plan (ADR 0049 section 9): Hoje's count of Interessados, which
+// answers no entry; a lead's "Apagar dados" and the aceites (LGPD: an
+// erasure or a "Parar de enviar" never waits for the store to pay; marking
+// an aceite is gated by its use case); and disconnecting Meta or the
+// WhatsApp, so a store that lost the feature can still take its business
+// and its number back.
+var planExempt = []string{
+	"GET /api/v1/admin/leads/today",
+	"POST /api/v1/admin/leads/{leadId}/anonymize",
+	"DELETE /api/v1/admin/ads/meta/connection",
+	"DELETE /api/v1/admin/campaigns/whatsapp/account",
+	"GET /api/v1/admin/customers/{customerId}/whatsapp-news",
+	"PUT /api/v1/admin/customers/{customerId}/whatsapp-news",
+	"GET /api/v1/admin/leads/{leadId}/whatsapp-news",
+	"PUT /api/v1/admin/leads/{leadId}/whatsapp-news",
+}
+
+// planGates are the admin routes middleware.PlanFeature guards, with the
+// feature each needs: every route of the ads, leads and campaigns groups
+// that are served, but planExempt. A group not served answers 404 and needs
+// no plan.
+func planGates(h Handlers) map[string]billing.Feature {
+	gates := map[string]billing.Feature{}
+	add := func(routes map[string]http.HandlerFunc, f billing.Feature) {
+		for pattern := range routes {
+			gates[pattern] = f
+		}
+	}
+	if h.Ads != nil {
+		add(adsRoutes(h.Ads), billing.FeatureAds)
+	}
+	if h.Leads != nil {
+		add(leadsRoutes(h.Leads), billing.FeatureLeads)
+	}
+	if h.Campaigns != nil {
+		add(campaignsRoutes(h.Campaigns), billing.FeatureCampaigns)
+	}
+	for _, pattern := range planExempt {
+		delete(gates, pattern)
+	}
+	return gates
 }
 
 // campaignsRoutes are Campanhas de WhatsApp (ADR 0043, phase 5), served
@@ -561,6 +682,13 @@ func campaignsOff() map[string]http.HandlerFunc {
 var adminIPRules = map[string]ratelimit.Rule{
 	"POST /api/v1/admin/campaigns/whatsapp/signup":  ratelimit.WhatsAppSignupByIP,
 	"POST /api/v1/admin/campaigns/whatsapp/account": ratelimit.WhatsAppSignupByIP,
+}
+
+// adminUserRules are the admin routes with a per-user rule of their own,
+// counted after authn and the store checks: "Pagar" on an invoice, which
+// may create a payment at Asaas (ADR 0049 section 6).
+var adminUserRules = map[string]ratelimit.Rule{
+	"POST /api/v1/admin/billing/invoices/{invoiceId}/pay": ratelimit.BillingPayByUser,
 }
 
 // leadsRoutes are "Interessados" (ADR 0043, phase 3), served with
@@ -907,25 +1035,26 @@ var unpaidAccountRoutes = map[string]bool{
 
 // worksWhileUnpaid reports whether the Dono of an unpaid store may still
 // call an admin route (ADR 0049 section 8): Configurações › Plano, that is
-// GET /api/v1/admin/plan and every route under /api/v1/admin/billing, and
-// Minha conta. Every other admin route answers the Dono 403 tenant_unpaid
-// too, and every route answers it to every other role. The session routes
-// (/auth/login, /auth/refresh, /auth/switch-tenant, /auth/logout) are not
-// admin routes and never pass the store check: an unpaid store stays
-// selectable, so the Dono lands in it and can pay.
+// exactly the routes billingRoutes mounts (GET /api/v1/admin/plan and the
+// Dono's billing), and Minha conta. Every other admin route answers the
+// Dono 403 tenant_unpaid too, and every route answers it to every other
+// role. The session routes (/auth/login, /auth/refresh, /auth/switch-tenant,
+// /auth/logout) are not admin routes and never pass the store check: an
+// unpaid store stays selectable, so the Dono lands in it and can pay.
 func worksWhileUnpaid(pattern string) bool {
-	_, path, _ := strings.Cut(pattern, " ")
-	switch {
-	case path == "/api/v1/admin/plan", path == "/api/v1/admin/billing", strings.HasPrefix(path, "/api/v1/admin/billing/"):
+	// The zero handler only lends its route patterns.
+	if _, plan := billingRoutes(&handler.Billing{})[pattern]; plan {
 		return true
 	}
 	return unpaidAccountRoutes[pattern]
 }
 
-// storeChecks are the two store checks of the admin routes: the one every
-// route gets, and the one of the routes that work while unpaid.
+// storeChecks are the store checks of the admin routes: the one every
+// route gets, the one of the routes that work while unpaid, and the plan's,
+// which runs after either on the routes planGates names.
 type storeChecks struct {
 	active, whileUnpaid middleware.Middleware
+	plan                func(billing.Feature) middleware.Middleware
 }
 
 // forRoute returns the store check of pattern.
@@ -946,12 +1075,16 @@ func (c storeChecks) forRoute(pattern string) middleware.Middleware {
 //     hammer the API for free;
 //  3. the suspended-store check on every route that works in a store (ADR
 //     0022), which also refuses an unpaid store except to its Dono on the
-//     routes that work while unpaid (ADR 0049 section 8).
+//     routes that work while unpaid (ADR 0049 section 8);
+//  4. the plan's check on the routes of Anúncios, Interessados and
+//     Campanhas (ADR 0049 section 9), after the store is known;
+//  5. a route's own per-user rule, such as billing-pay.
 //
 // Bearer tokens are not sent by the browser on its own, so these routes
 // need no cross-origin check.
 func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, checks storeChecks) {
 	staff := opts.Authn.Require(shared.AudienceBackoffice)
+	gates := planGates(h)
 	for pattern, h := range adminRoutes(h) {
 		rule := principalRule(pattern, ratelimit.AdminReadByUser, ratelimit.AdminWriteByUser)
 		mws := []middleware.Middleware{
@@ -961,9 +1094,16 @@ func mountAdmin(routes *routeTable, h Handlers, opts RouterOptions, checks store
 		if worksInAStore(pattern) {
 			mws = append(mws, checks.forRoute(pattern))
 		}
+		if f, gated := gates[pattern]; gated {
+			mws = append(mws, checks.plan(f))
+		}
 		rules := []ratelimit.Rule{ratelimit.APIByIP, rule}
 		if own, ok := adminIPRules[pattern]; ok {
 			mws = append([]middleware.Middleware{opts.RateLimits.ByIP(own)}, mws...)
+			rules = append(rules, own)
+		}
+		if own, ok := adminUserRules[pattern]; ok {
+			mws = append(mws, opts.RateLimits.ByPrincipal(own, own))
 			rules = append(rules, own)
 		}
 		routes.handle(pattern, rules, h, mws...)

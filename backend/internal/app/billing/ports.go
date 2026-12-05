@@ -286,3 +286,56 @@ type WebhookInput struct {
 	URL   string
 	Email string
 }
+
+// UseCases are the staff use cases of Configurações › Plano (ADR 0049
+// section 13), the driving port the HTTP adapter calls. *Service
+// implements it.
+type UseCases interface {
+	Plan(ctx context.Context) (PlanView, error)
+	Billing(ctx context.Context) (View, error)
+	SetDetails(ctx context.Context, in DetailsRequest) (View, error)
+	PreviewChange(ctx context.Context, to billing.PlanRef) (ChangePreviewView, error)
+	ChangePlan(ctx context.Context, in ChangeRequest) (View, error)
+	CancelChange(ctx context.Context, version int) (View, error)
+	RequestCancel(ctx context.Context, version int) (View, error)
+	WithdrawCancel(ctx context.Context, version int) (View, error)
+	ListInvoices(ctx context.Context, cursor string, limit int) (InvoicePage, error)
+	InstallmentLines(ctx context.Context, invoice shared.ID) ([]InstallmentLineView, error)
+	Pay(ctx context.Context, in PayRequest) (PayView, error)
+}
+
+var _ UseCases = (*Service)(nil)
+
+// WebhookDelivery is one event of the parent account's webhook, as the
+// HTTP adapter read its envelope after the token matched: only the event's
+// id and type and the Asaas customer it names, and the body to store. Its
+// fields are never trusted for money: the worker reads the payment back.
+type WebhookDelivery struct {
+	CustomerID string
+	EventID    string
+	EventType  string
+	Body       []byte
+}
+
+// WebhookOutcome is what became of a delivery.
+type WebhookOutcome string
+
+// The outcomes of a delivery. Each answers Asaas 200: an event of a
+// customer no store has is dropped without telling the caller.
+const (
+	// WebhookStored: the event is in the store's inbox.
+	WebhookStored WebhookOutcome = "stored"
+	// WebhookDuplicate: the store already had that event id.
+	WebhookDuplicate WebhookOutcome = "duplicate"
+	// WebhookUnknown: no store has that customer, or the event names no
+	// object Encomendo made for it; nothing was stored.
+	WebhookUnknown WebhookOutcome = "unknown"
+)
+
+// Webhook limits, as asaas_billing_event (0046) checks them.
+const (
+	// MaxWebhookEventID is the longest Asaas event id stored.
+	MaxWebhookEventID = 200
+	// MaxWebhookEventType is the longest event name stored.
+	MaxWebhookEventType = 100
+)

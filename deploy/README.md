@@ -255,6 +255,21 @@ Clients pay through each store's own Asaas subaccount (ADR 0039, ADR 0048). The 
 | `ASAAS_CARD_RATES` | Optional. The card rates used when Asaas does not give a store's own: `1=2.99,2-6=3.49,7-12=3.99,fixed=0.49` (the default, Asaas's public table) |
 | `ASAAS_ANTICIPATION_RATES` | Optional. The monthly anticipation rates, in basis points, for a card in 1x and in installments, used when Asaas reports none for a store or one above 400 (4% ao mês), and shown "(estimado)": `200,249` (the default). Each is 1 to 400; the API and the worker refuse to start otherwise |
 
+### Plans and billing (Encomendo's own Asaas account)
+
+Encomendo bills the stores for their plans through an Asaas subscription on its own (parent) account (ADR 0049). Keep `BILLING_ENABLED=false` in production until every item of "Before go-live" in `docs/plans/plans-and-billing.md` is done. The variables (`deploy/.env.prod`; none is read while `BILLING_ENABLED` is false, which is the default):
+
+| Variable | What it is |
+| --- | --- |
+| `BILLING_ENABLED` | `true` turns plans and billing on: Configurações › Plano, the plan's gating of Anúncios, Interessados and Campanhas, and the worker's billing loop. Off, every billing route answers 404 and every feature is included |
+| `BILLING_LIVE_SINCE` | The day billing went live, `YYYY-MM-DD`. No trial starts before it; every store made before it starts its 14-day trial that day |
+| `ASAAS_BASE_URL`, `ASAAS_API_KEY`, `ASAAS_WEBHOOK_BASE_URL` | As for online payments above, and required here even with `ASAAS_ENABLED` off: the key is the parent's |
+| `ASAAS_BILLING_WEBHOOK_TOKEN` | The parent webhook's token, at least 32 characters (`openssl rand -hex 24`). The worker registers the webhook at `{ASAAS_WEBHOOK_BASE_URL}/api/v1/webhooks/asaas-billing` with it, and the API compares it with each event's `asaas-access-token`. The development value is refused outside development. Treat it like a password |
+| `ASAAS_BILLING_WEBHOOK_EMAIL` | Where Asaas warns when the parent webhook's queue pauses |
+| `ASAAS_CARD_RATES` | Optional, shared with online payments: the fallback of Encomendo's own card rates, which price the 12x "Acréscimo do cartão" of a yearly plan |
+
+The role `encomendo_billing_fn` must exist first (above). Turning billing off after it went live freezes the stores that are `unpaid`: see "The billing trigger's role" for the SQL that lifts one.
+
 ### Store pages
 
 A store's page lives at `{slug}.{BASE_DOMAIN}`, and `conta.{BASE_DOMAIN}` is the client area and the Google sign-in (ADR 0033). Caddy serves every name under `BASE_DOMAIN` with one wildcard certificate, which Let's Encrypt only gives through a DNS challenge. So Caddy runs from `deploy/caddy/Dockerfile`, the stock image plus the Cloudflare DNS module (pinned there), and `release.yml` publishes it as `{IMAGE_REPO}/caddy` next to `api` and `web`. Do these once, before the release that carries milestone 7:

@@ -29,7 +29,6 @@ func TestStaffUseCases_RefusedWithoutCampanhasInThePlan(t *testing.T) {
 		"StartSignup":    func() error { _, err := w.svc.StartSignup(owner); return err },
 		"CompleteSignup": func() error { _, err := w.svc.CompleteSignup(owner, appcampaigns.SignupInput{}); return err },
 		"Account":        func() error { _, err := w.svc.Account(admin); return err },
-		"Disconnect":     func() error { return w.svc.Disconnect(owner) },
 		"Templates":      func() error { _, err := w.svc.Templates(admin); return err },
 		"CreateTemplate": func() error {
 			_, err := w.svc.CreateTemplate(admin, appcampaigns.NewTemplateInput{})
@@ -193,5 +192,25 @@ func TestCancelForPlan_TheWorkersOnly(t *testing.T) {
 	}
 	if _, err := w.svc.CancelForPlan(w.system(storeA), campaigns.CancelStaff); !errors.Is(err, shared.ErrInvalid) {
 		t.Errorf("another reason: %v", err)
+	}
+}
+
+// "Desconectar" the WhatsApp works whatever the plan, so a store that lost
+// Campanhas can take its number back (ADR 0049 section 9). The permission
+// is still checked.
+func TestDisconnect_WorksWithoutCampanhasInThePlan(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.connect(fake.SignupCloud)
+	w.plan.Remove(storeA)
+	if err := w.svc.Disconnect(w.admin()); !errors.Is(err, shared.ErrForbidden) || errors.Is(err, billing.ErrFeatureNotInPlan) {
+		t.Errorf("an admin's Disconnect: %v, want the plain 403", err)
+	}
+	if err := w.svc.Disconnect(w.owner()); err != nil {
+		t.Fatalf("Disconnect on Básico: %v", err)
+	}
+	w.plan.Restore(storeA)
+	if v, err := w.svc.Account(w.owner()); err != nil || v.State != appcampaigns.AccountNone {
+		t.Errorf("after Disconnect: %+v, %v; want no account", v, err)
 	}
 }

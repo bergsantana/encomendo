@@ -25,7 +25,7 @@ const AsksTTL = 5 * time.Minute
 // It reads whatever the plan, so "Parar de enviar" can always be offered
 // (ADR 0049 section 9).
 func (s *Service) CustomerNews(ctx context.Context, id shared.CustomerID) (NewsView, error) {
-	if _, err := s.requireAceite(ctx, identity.PermOrderRead); err != nil {
+	if _, err := s.requireUngated(ctx, identity.PermOrderRead); err != nil {
 		return NewsView{}, err
 	}
 	phone, err := s.customerPhone(ctx, id)
@@ -39,7 +39,7 @@ func (s *Service) CustomerNews(ctx context.Context, id shared.CustomerID) (NewsV
 // (order:write). Either is a no-op when it already holds. Stopping works
 // whatever the plan; marking needs Campanhas in it (ADR 0049 section 9).
 func (s *Service) SetCustomerNews(ctx context.Context, id shared.CustomerID, subscribed bool) (NewsView, error) {
-	by, err := s.requireAceite(ctx, identity.PermOrderWrite)
+	by, err := s.requireUngated(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return NewsView{}, err
 	}
@@ -53,7 +53,7 @@ func (s *Service) SetCustomerNews(ctx context.Context, id shared.CustomerID, sub
 // LeadNews reads the Interessado's aceite (order:read); an erased one
 // answers not subscribed and no history.
 func (s *Service) LeadNews(ctx context.Context, id shared.ID) (NewsView, error) {
-	if _, err := s.requireAceite(ctx, identity.PermOrderRead); err != nil {
+	if _, err := s.requireUngated(ctx, identity.PermOrderRead); err != nil {
 		return NewsView{}, err
 	}
 	l, err := s.lead(ctx, id)
@@ -69,7 +69,7 @@ func (s *Service) LeadNews(ctx context.Context, id shared.ID) (NewsView, error) 
 // SetLeadNews marks or stops the Interessado's aceite (order:write), as
 // SetCustomerNews does with the plan; an erased one is ErrLeadErased.
 func (s *Service) SetLeadNews(ctx context.Context, id shared.ID, subscribed bool) (NewsView, error) {
-	by, err := s.requireAceite(ctx, identity.PermOrderWrite)
+	by, err := s.requireUngated(ctx, identity.PermOrderWrite)
 	if err != nil {
 		return NewsView{}, err
 	}

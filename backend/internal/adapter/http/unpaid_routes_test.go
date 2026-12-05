@@ -82,10 +82,10 @@ func TestWorksWhileUnpaid(t *testing.T) {
 	}
 }
 
-// Of the admin routes mounted today, only Minha conta works while unpaid:
-// the plan and billing routes arrive with the billing endpoints. A new
-// route must not join the list by accident.
-func TestRouter_OnlyMinhaContaWorksWhileUnpaidToday(t *testing.T) {
+// Of the admin routes, only Configurações › Plano and Minha conta work
+// while unpaid, pinned one by one: a new route must not join the list by
+// accident, billing's included.
+func TestRouter_OnlyPlanAndMinhaContaWorkWhileUnpaid(t *testing.T) {
 	t.Parallel()
 
 	all := Handlers{
@@ -93,7 +93,7 @@ func TestRouter_OnlyMinhaContaWorksWhileUnpaidToday(t *testing.T) {
 		Customers: &handler.Customers{}, Orders: &handler.Orders{}, Today: &handler.Today{}, Finance: &handler.Finance{},
 		Purchasing: &handler.Purchasing{}, Inventory: &handler.Inventory{}, Production: &handler.Production{}, Portal: &handler.Portal{},
 		Shipping: &handler.Shipping{}, Audit: &handler.Audit{}, Membership: &handler.Membership{}, Payments: &handler.Payments{},
-		Ads: &handler.Ads{}, Leads: &handler.Leads{}, Campaigns: &handler.Campaigns{},
+		Ads: &handler.Ads{}, Leads: &handler.Leads{}, Campaigns: &handler.Campaigns{}, Billing: &handler.Billing{},
 	}
 	var got []string
 	for pattern := range adminRoutes(all) {
@@ -102,7 +102,22 @@ func TestRouter_OnlyMinhaContaWorksWhileUnpaidToday(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{"GET /api/v1/admin/membership", "PUT /api/v1/admin/membership/notifications"}; !slices.Equal(got, want) {
+	want := []string{
+		"DELETE /api/v1/admin/billing/cancel",
+		"DELETE /api/v1/admin/billing/plan-change",
+		"GET /api/v1/admin/billing",
+		"GET /api/v1/admin/billing/invoices",
+		"GET /api/v1/admin/billing/invoices/{invoiceId}/installments",
+		"GET /api/v1/admin/membership",
+		"GET /api/v1/admin/plan",
+		"POST /api/v1/admin/billing/cancel",
+		"POST /api/v1/admin/billing/invoices/{invoiceId}/pay",
+		"POST /api/v1/admin/billing/plan-change/preview",
+		"PUT /api/v1/admin/billing/details",
+		"PUT /api/v1/admin/billing/plan",
+		"PUT /api/v1/admin/membership/notifications",
+	}
+	if !slices.Equal(got, want) {
 		t.Errorf("routes that work while unpaid = %v, want %v", got, want)
 	}
 }

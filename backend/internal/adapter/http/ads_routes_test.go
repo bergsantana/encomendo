@@ -203,7 +203,7 @@ func TestRouter_AdsRoutesOnReachTheirUseCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	router, err := NewRouter(log, Handlers{Health: handler.NewHealth(log, 0), Ads: a, MetaCallback: cb},
-		RouterOptions{Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), Stores: activeStores{}, RateLimits: routerLimits(&countingLimiter{})})
+		RouterOptions{Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), Stores: activeStores{}, RateLimits: routerLimits(&countingLimiter{}), Plans: everyPlan{}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,6 +37,17 @@ func ParseBillingEnvelope(body []byte) (BillingEnvelope, error) {
 	return env, nil
 }
 
+// ParseBillingDelivery is ParseBillingEnvelope as the parent webhook's
+// handler takes it (handler.BillingWebhookDeps.Parse): the event's id,
+// type and customer, with the body left for the handler to set.
+func ParseBillingDelivery(body []byte) (appbilling.WebhookDelivery, error) {
+	env, err := ParseBillingEnvelope(body)
+	if err != nil {
+		return appbilling.WebhookDelivery{}, err
+	}
+	return appbilling.WebhookDelivery{CustomerID: env.CustomerID, EventID: env.ID, EventType: env.Type}, nil
+}
+
 // ParseBillingWebhook reads a stored body for the billing worker: which
 // payment to read back. It is an appbilling.WebhookParser. Only the events of
 // BillingEvents that name their payment ask for anything; any other is

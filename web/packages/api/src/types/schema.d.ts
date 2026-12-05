@@ -5507,6 +5507,345 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The store's plan, its state, dates and features, for every role.
+         * @description Needs `settings:read` (every role, C14): the menu, the banners and
+         *     the upsell read it. While the store is unpaid only its Dono reaches
+         *     it, and every other role gets `403 tenant_unpaid` (ADR 0049 section
+         *     8); `features` is then empty.
+         *
+         *     - `404 not_found` while billing is off (`BILLING_ENABLED`, C16): the
+         *       web reads it as "every feature included". Also for a store whose
+         *       subscription row is not made yet.
+         */
+        get: operations["getStorePlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configurações › Plano for the Dono.
+         * @description Needs `billing:manage` (Dono). The subscription and its plan view,
+         *     its Dados de cobrança with the document masked, the plans with
+         *     prices and rates, the open invoices, the terms version, and
+         *     `cancelOutcome`, when "Cancelar assinatura" asked now would take
+         *     effect (left out when it can't be cancelled now). Works while the
+         *     store is unpaid. `404 not_found` while billing is off.
+         */
+        get: operations["getBilling"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Dados de cobrança": the name, CPF or CNPJ and e-mail invoices go to.
+         * @description Needs `billing:manage` (Dono). Requires `Idempotency-Key`. Creates
+         *     the store's customer on Encomendo's Asaas account the first time,
+         *     and updates it afterwards. The document goes to Asaas and is kept
+         *     masked only (C15); a change means typing it again. `acceptedTerms`
+         *     must be true: it records the terms of `termsVersion` (C18).
+         *
+         *     - `400 invalid` on `name`, `document`, `document.kind`,
+         *       `document.value`, `email` or `acceptedTerms`;
+         *       `400 idempotency_key_required`.
+         *     - `404 not_found` while billing is off.
+         *     - `422 provider_refused`: Asaas refused the data ("O Asaas recusou
+         *       estes dados: {motivo}."); `422 idempotency_key_reused`.
+         *     - `503 provider_unavailable`: Asaas did not answer.
+         *
+         *     A retry with the same key and body answers the view without calling
+         *     Asaas again.
+         */
+        put: operations["setBillingDetails"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/plan-change/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What "Mudar de plano" would do now. Changes nothing.
+         * @description Needs `billing:manage` (Dono). `effective` is `now` for an upgrade
+         *     (a higher rank, same cycle), `period_end` for a downgrade or a cycle
+         *     change, `trial_end` during the trial (ADR 0049 section 4).
+         *     `chargeCents` is the prorated amount due today, 0 when nothing is
+         *     charged; `waived` is true when it is below R$ 5,00.
+         *     `removesFeatures` lists what the new plan turns off.
+         *
+         *     - `400 invalid` on `plan`, `cycle` or `version`.
+         *     - `404 not_found`: no current plan has that plan, cycle and version,
+         *       or billing is off.
+         *     - `409`: `plan_unchanged`, `billing_invoice_open`,
+         *       `billing_cancel_pending`, `plan_upgraded_today`, or `conflict` while
+         *       the trial has not started.
+         */
+        post: operations["previewPlanChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * "Mudar de plano", or the plan chosen to reactivate a cancelled subscription.
+         * @description Needs `billing:manage` (Dono). Requires `Idempotency-Key`. Does what
+         *     `previewPlanChange` said: an upgrade at once, with a `proration`
+         *     invoice due today unless waived; a downgrade or a cycle change at
+         *     the end of the paid period; any choice during the trial at its end.
+         *     On a `cancelled` subscription it marks the choice and issues a
+         *     `reactivation` invoice due today; paying it reactivates the store.
+         *
+         *     - `400 invalid` on `plan`, `cycle` or `version`;
+         *       `400 idempotency_key_required`.
+         *     - `404 not_found`: no current plan matches, or billing is off.
+         *     - `409`: `plan_unchanged`, `billing_details_required`,
+         *       `billing_invoice_open`, `billing_cancel_pending`,
+         *       `plan_upgraded_today`, `version_conflict`, or `conflict`.
+         *     - `422 idempotency_key_reused`.
+         *
+         *     A retry with the same key and body changes nothing and answers the
+         *     view.
+         */
+        put: operations["changePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/plan-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * "Manter o plano atual": withdraws the plan change marked for later.
+         * @description Needs `billing:manage` (Dono). `version` is the subscription's
+         *     version the Dono saw. With no change marked it answers the view
+         *     unchanged, whatever the version.
+         *
+         *     - `400 invalid` on `version`.
+         *     - `404 not_found` while billing is off.
+         *     - `409 version_conflict`: the subscription changed since; `conflict`
+         *       once it is cancelled.
+         */
+        delete: operations["cancelPlanChange"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Cancelar assinatura".
+         * @description Needs `billing:manage` (Dono). Takes effect at the trial's end, at
+         *     the end of the last paid period, or at once when the current period
+         *     is unpaid, which makes the store unpaid at once (ADR 0049 section
+         *     5, C21). Answers the billing view with `cancelOn`, or the
+         *     `cancelled` state when it took effect at once. A repeat while a
+         *     cancel is pending answers the same view, whatever the version. No
+         *     paid period is refunded.
+         *
+         *     - `400 invalid` on `version`.
+         *     - `404 not_found` while billing is off.
+         *     - `409`: `billing_not_cancellable` (suspended or already
+         *       cancelled), `billing_invoice_open` (an upgrade's proration is
+         *       open), `version_conflict`, or `conflict` before the trial started.
+         */
+        post: operations["cancelSubscription"];
+        /**
+         * "Manter a assinatura": withdraws a pending cancel.
+         * @description Needs `billing:manage` (Dono). Works until the day the cancel takes
+         *     effect; with none pending it answers the view unchanged.
+         *
+         *     - `400 invalid` on `version`.
+         *     - `404 not_found` while billing is off.
+         *     - `409 billing_not_cancellable`: the cancel already took effect;
+         *       `version_conflict`.
+         */
+        delete: operations["keepSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Faturas, newest first, void ones included.
+         * @description Needs `billing:manage` (Dono). Cursor pages. `400 invalid` on
+         *     `cursor` or `limit`; `404 not_found` while billing is off.
+         */
+        get: operations["listInvoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/invoices/{invoiceId}/installments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * "Em quantas vezes?": the 12x lines of a yearly plan's open invoice.
+         * @description Needs `billing:manage` (Dono). From 1x to 12x, each with the
+         *     installment, the total and the "Acréscimo do cartão" the Dono pays
+         *     (Q2), priced by the backend from Encomendo's card rates; counts
+         *     whose installment would fall below R$ 5,00 are left out. 1x has no
+         *     surcharge.
+         *
+         *     - `400 invalid` on `installments`: a monthly plan's invoice.
+         *     - `404 not_found`: no such invoice, or billing is off.
+         *     - `409 invoice_not_open`.
+         */
+        get: operations["listInvoiceInstallments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/invoices/{invoiceId}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * "Pagar": opens Asaas's page for an open invoice.
+         * @description Needs `billing:manage` (Dono). Requires `Idempotency-Key`. Its own
+         *     rate rule, `billing-pay` (20 per user in 10 minutes), besides the
+         *     admin ceiling. `mode` `any` is Pix, boleto or a card in full on
+         *     Asaas's page; `card_installments` is a card in `installments` (1 to
+         *     12) of a yearly plan's invoice, with the "Acréscimo do cartão" (ADR
+         *     0049 section 6). The client never sends an amount: the backend
+         *     prices it. A payment still pending at Asaas for the same invoice,
+         *     mode and total is reused. Open `invoiceUrl` in a new tab.
+         *
+         *     - `400 invalid` on `mode` or `installments` (out of 1 to 12, an
+         *       installment below R$ 5,00, or a monthly invoice);
+         *       `400 idempotency_key_required`.
+         *     - `404 not_found`: no such invoice, or billing is off.
+         *     - `409`: `invoice_not_open`, `billing_details_required`, `conflict`.
+         *     - `422 provider_refused`; `422 idempotency_key_reused`.
+         *     - `503 provider_unavailable`.
+         */
+        post: operations["payInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/asaas-billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asaas posts the events of Encomendo's own (parent) account.
+         * @description Public: Asaas calls it, with no session and on no store host (ADR
+         *     0049 section 10). The `asaas-access-token` header must be
+         *     `ASAAS_BILLING_WEBHOOK_TOKEN`, compared in constant time with no
+         *     database read. Only the event's `id`, `event` and payment customer
+         *     are read; the event is stored once in the inbox of the store whose
+         *     Asaas customer it names, and the worker reads the payment back from
+         *     Asaas, never trusting the body. An event of a customer no store has
+         *     is dropped and still answered 200. Served only with
+         *     `BILLING_ENABLED` on; off, it answers 404.
+         *
+         *     No answer carries a body. The limit is per address (3000 a minute),
+         *     counted before the token or the body is read.
+         */
+        post: operations["receiveAsaasBillingWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5529,7 +5868,7 @@ export interface components {
              * @description Stable machine-readable code. New codes may be added; existing ones never change.
              * @enum {string}
              */
-            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account" | "plan_feature_unavailable";
+            code: "invalid" | "not_found" | "method_not_allowed" | "conflict" | "forbidden" | "internal" | "not_ready" | "unauthenticated" | "invalid_credentials" | "tenant_required" | "version_conflict" | "rate_limited" | "email_taken" | "slug_taken" | "already_member" | "invalid_code" | "email_unavailable" | "tenant_suspended" | "tenant_unpaid" | "name_taken" | "category_in_use" | "item_in_kit" | "item_archived" | "photo_limit" | "photo_invalid" | "photo_not_uploaded" | "invalid_transition" | "meta_not_connected" | "shipped_not_applicable" | "guard_failed" | "order_not_editable" | "order_closed" | "approval_required" | "payment_exceeds_due" | "invalid_item_move" | "no_backup_supplier" | "item_unavailable" | "phone_taken" | "workflow_not_found" | "idempotency_key_required" | "idempotency_key_reused" | "item_moved_by_purchasing" | "item_not_to_buy" | "supplier_order_received" | "line_closed" | "stock_disabled" | "production_disabled" | "not_enough_stock" | "stock_moved" | "stage_in_use" | "already_assigned" | "not_assignee" | "last_stage" | "not_last_stage" | "item_moved_by_production" | "restock_pending" | "no_main_supplier" | "cannot_keep_in_stock" | "store_not_found" | "store_not_published" | "tracking_not_found" | "not_on_store" | "store_quote_changed" | "claimed_by_other" | "nothing_published" | "code_expired" | "code_attempts" | "google_invalid" | "google_email_unverified" | "google_needs_email_code" | "not_linked" | "provider_unavailable" | "provider_refused" | "provider_key_rejected" | "account_exists" | "payment_account_not_found" | "account_not_approved" | "anticipation_unavailable" | "online_payment_off" | "amount_changed" | "nothing_to_charge" | "below_minimum" | "charge_not_open" | "charge_already_paid" | "charge_state" | "shipping_not_connected" | "shipping_reconnect" | "shipping_no_origin" | "shipping_balance" | "shipping_option_gone" | "shipping_quote_changed" | "label_state" | "shipment_state" | "budget_change_limit" | "lead_anonymized" | "whatsapp_not_connected" | "whatsapp_not_ready" | "template_not_approved" | "template_in_use" | "campaign_sending" | "audience_changed" | "awaiting_checkout_payment" | "online_payment_only" | "store_not_taking_orders" | "account_in_use" | "document_has_account" | "plan_feature_unavailable" | "billing_details_required" | "billing_invoice_open" | "billing_cancel_pending" | "billing_not_cancellable" | "plan_unchanged" | "plan_upgraded_today" | "invoice_not_open";
             detail?: string;
             instance?: string;
             errors?: components["schemas"]["FieldIssue"][];
@@ -5850,6 +6189,168 @@ export interface components {
             items: components["schemas"]["Invitation"][];
             /** @description Absent on the last page. */
             nextCursor?: string;
+        };
+        /**
+         * @description Básico, Profissional or Avançado (ADR 0049 section 1).
+         * @enum {string}
+         */
+        PlanKey: "basico" | "profissional" | "avancado";
+        /** @enum {string} */
+        PlanCycle: "monthly" | "yearly";
+        /**
+         * @description Anúncios, Interessados, Campanhas de WhatsApp. Every plan includes everything else.
+         * @enum {string}
+         */
+        PlanFeature: "ads" | "leads" | "campaigns";
+        /** @description One row of the plan catalogue, at its current version. */
+        PlanChoice: {
+            plan: components["schemas"]["PlanKey"];
+            cycle: components["schemas"]["PlanCycle"];
+            version: number;
+        };
+        /** @description The plan marked for later. `effectiveOn` is left out for a reactivation choice, which applies when its invoice is paid. */
+        PendingPlanChange: {
+            plan: components["schemas"]["PlanKey"];
+            cycle: components["schemas"]["PlanCycle"];
+            version: number;
+            /** Format: date */
+            effectiveOn?: string;
+        };
+        /**
+         * @description The store's plan (getStorePlan). Dates are days in Brazil, each left
+         *     out while it does not apply: `trialEndsAt` once the trial started,
+         *     `periodEnd` once a period is paid, `graceEndsAt` while past due,
+         *     `cancelOn` the day a pending or taken cancel takes or took effect.
+         */
+        StorePlan: {
+            plan: components["schemas"]["PlanKey"];
+            cycle: components["schemas"]["PlanCycle"];
+            version: number;
+            /** @enum {string} */
+            state: "trialing" | "active" | "past_due" | "suspended" | "cancelled";
+            /** Format: date */
+            trialEndsAt?: string;
+            /** Format: date */
+            periodEnd?: string;
+            /** Format: date */
+            graceEndsAt?: string;
+            features: components["schemas"]["PlanFeature"][];
+            pendingChange?: components["schemas"]["PendingPlanChange"];
+            /** Format: date */
+            cancelOn?: string;
+        };
+        /** @description The Dados de cobrança. `document` is masked; the whole CPF or CNPJ is never stored (C15). */
+        BillingDetails: {
+            name: string;
+            email: string;
+            /** @example ***.982.247-** */
+            document: string;
+        };
+        BillingDetailsInput: {
+            /** @description The name or company name, 1 to 100 characters. */
+            name: string;
+            document: components["schemas"]["DocumentInput"];
+            /** @description Where Encomendo sends the invoices. */
+            email: string;
+            /** @description Must be true; records the terms of `termsVersion`. */
+            acceptedTerms: boolean;
+        };
+        /** @description One card of "Planos". `feeBasisPoints` is the rate per sale (70 is 0,7%). */
+        PlanOffer: {
+            plan: components["schemas"]["PlanKey"];
+            cycle: components["schemas"]["PlanCycle"];
+            version: number;
+            priceCents: components["schemas"]["Cents"];
+            feeBasisPoints: number;
+            rank: number;
+            features: components["schemas"]["PlanFeature"][];
+        };
+        /** @description One Fatura, never called "Cobrança". `allowsInstallments` is true for an open invoice of a yearly plan. */
+        BillingInvoice: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "first" | "renewal" | "proration" | "reactivation";
+            plan: components["schemas"]["PlanChoice"];
+            /** Format: date */
+            periodStart: string;
+            /** Format: date */
+            periodEnd: string;
+            amountCents: components["schemas"]["Cents"];
+            /** Format: date */
+            dueOn: string;
+            /** @enum {string} */
+            state: "open" | "paid" | "void";
+            /** Format: date-time */
+            paidAt?: string;
+            /** @enum {string} */
+            voidReason?: "reissued" | "cancelled" | "superseded";
+            allowsInstallments: boolean;
+        };
+        /** @description When "Cancelar assinatura" asked now takes effect, for the confirmation that names the date. */
+        CancelOutcome: {
+            /** Format: date */
+            effectiveOn: string;
+            atOnce: boolean;
+        };
+        /** @description Configurações › Plano for the Dono (getBilling). */
+        Billing: components["schemas"]["StorePlan"] & {
+            /** @description The subscription's version, sent back by the calls that take one. */
+            version: number;
+            details?: components["schemas"]["BillingDetails"];
+            /** @description The terms the Dono accepts with the Dados de cobrança. */
+            termsVersion: number;
+            /** @description The version accepted; 0 for none. */
+            termsAccepted: number;
+            plans: components["schemas"]["PlanOffer"][];
+            openInvoices: components["schemas"]["BillingInvoice"][];
+            cancelOutcome?: components["schemas"]["CancelOutcome"];
+        };
+        PlanChangePreview: {
+            plan: components["schemas"]["PlanKey"];
+            cycle: components["schemas"]["PlanCycle"];
+            version: number;
+            /** @enum {string} */
+            effective: "now" | "period_end" | "trial_end";
+            /** Format: date */
+            effectiveOn?: string;
+            chargeCents: components["schemas"]["Cents"];
+            /** @description True when the proration was below R$ 5,00 and is not charged. */
+            waived: boolean;
+            feeBasisPoints: number;
+            removesFeatures: components["schemas"]["PlanFeature"][];
+        };
+        SubscriptionVersionInput: {
+            version: number;
+        };
+        BillingInvoicePage: {
+            items: components["schemas"]["BillingInvoice"][];
+            /** @description Absent on the last page. */
+            nextCursor?: string;
+        };
+        BillingInstallmentLine: {
+            installments: number;
+            installmentCents: components["schemas"]["Cents"];
+            totalCents: components["schemas"]["Cents"];
+            surchargeCents: components["schemas"]["Cents"];
+        };
+        BillingInstallmentLineList: {
+            items: components["schemas"]["BillingInstallmentLine"][];
+        };
+        PayInvoiceInput: {
+            /** @enum {string} */
+            mode: "any" | "card_installments";
+            /** @description Required with `card_installments`. */
+            installments?: number;
+        };
+        PayInvoice: {
+            /**
+             * Format: uri
+             * @description Asaas's page; open it in a new tab.
+             */
+            invoiceUrl: string;
+            totalCents: components["schemas"]["Cents"];
+            surchargeCents: components["schemas"]["Cents"];
         };
         /** @description An amount in integer cents of `currency`, never a float. Never negative unless the field says so. */
         Money: {
@@ -11810,6 +12311,42 @@ export interface components {
             };
         };
         /**
+         * @description The subscription's state refuses the call (ADR 0049 section 13):
+         *
+         *     - `billing_details_required`: "Preencha os dados de cobrança antes."
+         *     - `billing_invoice_open`: "Há uma fatura da mudança de plano em
+         *       aberto. Pague-a antes."
+         *     - `billing_cancel_pending`: "A assinatura está com o cancelamento
+         *       marcado. Toque em Manter a assinatura para mudar de plano."
+         *     - `billing_not_cancellable`: "A assinatura já está cancelada ou
+         *       suspensa."
+         *     - `plan_unchanged`: "Este já é o seu plano."
+         *     - `plan_upgraded_today`: the plan was already upgraded today with a
+         *       proration invoice; "O plano já mudou hoje. Tente de novo amanhã."
+         *     - `invoice_not_open`: "Esta fatura não está mais em aberto.
+         *       Recarregue para ver as faturas."
+         *     - `version_conflict`: the subscription changed since it was read.
+         *     - `conflict`: the trial has not started yet, a move the state does
+         *       not allow, or the same `Idempotency-Key` still being handled.
+         */
+        BillingConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `provider_refused`: Asaas understood the Dados de cobrança and said no; `title` is "O Asaas recusou estes dados: {motivo}.", its reasons never carrying a CPF or CNPJ. `idempotency_key_reused`: the same key came with another body. */
+        BillingRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
          * @description `invalid`: the input breaks a rule; `errors` lists the fields.
          *     `below_minimum`: the amount is under the online minimum ("Pagamentos
          *     online a partir de R$ 5,00."). `idempotency_key_required`: the
@@ -12126,6 +12663,9 @@ export interface components {
         /** @description `open` (the default): sent or in transit. `all`: every pedido de compra. */
         SupplierOrderStateFilter: "open" | "all";
         PaymentId: components["schemas"]["Uuid"];
+        /** @description The subscription's `version` the Dono saw (`Billing.version`). */
+        SubscriptionVersion: number;
+        InvoiceId: string;
         /**
          * @description One key per user action, kept for that action's retries (a UUID is
          *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
@@ -19794,6 +20334,424 @@ export interface operations {
             404: components["responses"]["StoreNotFound"];
             429: components["responses"]["ClientRateLimited"];
             "5XX": components["responses"]["ClientServerFailure"];
+        };
+    };
+    getStorePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorePlan"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    getBilling: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The billing view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Billing"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    setBillingDetails: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingDetailsInput"];
+            };
+        };
+        responses: {
+            /** @description The billing view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Billing"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            422: components["responses"]["BillingRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    previewPlanChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChoice"];
+            };
+        };
+        responses: {
+            /** @description The preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanChangePreview"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    changePlan: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanChoice"];
+            };
+        };
+        responses: {
+            /** @description The billing view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Billing"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    cancelPlanChange: {
+        parameters: {
+            query: {
+                /** @description The subscription's `version` the Dono saw (`Billing.version`). */
+                version: components["parameters"]["SubscriptionVersion"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The billing view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Billing"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    cancelSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionVersionInput"];
+            };
+        };
+        responses: {
+            /** @description The billing view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Billing"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    keepSubscription: {
+        parameters: {
+            query: {
+                /** @description The subscription's `version` the Dono saw (`Billing.version`). */
+                version: components["parameters"]["SubscriptionVersion"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The billing view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Billing"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listInvoices: {
+        parameters: {
+            query?: {
+                /** @description Opaque position from the previous page's `nextCursor`. Omit for the first page. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingInvoicePage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    listInvoiceInstallments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingInstallmentLineList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            429: components["responses"]["RateLimited"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    payInvoice: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description One key per user action, kept for that action's retries (a UUID is
+                 *     fine). Missing: `400 idempotency_key_required`. Kept 24 hours (ADR
+                 *     0030).
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                invoiceId: components["parameters"]["InvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayInvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Where to pay. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayInvoice"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["BillingConflict"];
+            422: components["responses"]["BillingRefused"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["PaymentUnavailable"];
+            "5XX": components["responses"]["ServerFailure"];
+        };
+    };
+    receiveAsaasBillingWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The parent webhook's token. A secret; a missing or wrong one is `401`. */
+                "asaas-access-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Asaas's event, at most 64 KB. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                    /** @example PAYMENT_RECEIVED */
+                    event: string;
+                    payment?: {
+                        customer?: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description The event is stored, the store already had it, or no store has its customer. No body. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is no Asaas event. No body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token is missing or wrong. No body. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is over 64 KB. No body. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description The event could not be stored; Asaas delivers it again. No body. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

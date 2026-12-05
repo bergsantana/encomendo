@@ -186,6 +186,20 @@ var WhatsAppSignupByIP = Rule{Name: "whatsapp-signup", Kind: KindIP, Limit: 30, 
 // come from a few addresses and batch up to 1000 changes.
 var MetaWebhookByIP = Rule{Name: "meta-webhook", Kind: KindIP, Limit: 3000, Window: time.Minute}
 
+// The rules of Configurações › Plano (ADR 0049 sections 6 and 10).
+// BillingPayByUser is "Pagar" on an invoice, counted per Dono after authn
+// and the store check: each call may create a payment at Asaas, and a
+// person pays a few times a year, so 20 in 10 minutes leaves room for
+// retries and the 12x choice while bounding what a stolen session could
+// make Asaas do. BillingWebhookByIP is the parent account's webhook,
+// counted before the token or the body is read and high for the reason
+// WebhookByIP is: Asaas's deliveries come from a few addresses, and a
+// paused queue would stop every store's invoices.
+var (
+	BillingPayByUser   = Rule{Name: "billing-pay", Kind: KindUser, Limit: 20, Window: 10 * time.Minute}
+	BillingWebhookByIP = Rule{Name: "billing-webhook", Kind: KindIP, Limit: 3000, Window: time.Minute}
+)
+
 // ReadMethod reports whether method counts against a read ceiling: GET and
 // HEAD do, every other method is a write (ADR 0034).
 func ReadMethod(method string) bool {
@@ -210,6 +224,7 @@ func Rules() []Rule {
 		WebhookByIP, WebhookByRef,
 		StoreFreightByIP, ShippingWebhookByIP, ShippingCallbackByIP, MetaCallbackByIP, MetaWebhookByIP,
 		WhatsAppSignupByIP,
+		BillingPayByUser, BillingWebhookByIP,
 	}
 }
 

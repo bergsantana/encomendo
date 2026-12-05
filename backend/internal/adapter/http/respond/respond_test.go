@@ -475,6 +475,8 @@ func TestCodes_AreInTheContract(t *testing.T) {
 		CodeStoreNotPublished, CodeTrackingNotFound, CodeNotOnStore, CodeStoreQuoteChanged, CodeClaimedByOther, CodeNotLinked, CodeNothingPublished,
 		CodeShippingNotConnected, CodeShippingReconnect, CodeShippingNoOrigin, CodeShippingBalance, CodeShippingOptionGone,
 		CodeShippingQuoteChanged, CodeLabelState, CodeShipmentState,
+		CodeBillingDetailsRequired, CodeBillingInvoiceOpen, CodeBillingCancelPending, CodeBillingNotCancellable,
+		CodePlanUnchanged, CodePlanUpgradedToday, CodeInvoiceNotOpen,
 	}
 	for _, code := range codes {
 		if !listed[code] {

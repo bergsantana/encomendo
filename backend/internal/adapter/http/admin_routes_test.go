@@ -228,8 +228,9 @@ func TestRouter_AdminPathsListEveryRoute(t *testing.T) {
 	// use case; TestRouter_PaymentRoutesOffStillAuthenticate covers them, and
 	// TestRouter_AdsRoutesOffStillAuthenticate the ads routes, off the same way,
 	// and TestRouter_LeadsRoutesOffStillAuthenticate the Interessados, and
-	// TestRouter_CampaignRoutesOffStillAuthenticate the campaigns.
-	if n := len(adminRoutes(all)) - len(paymentsOff()) - len(adsOff()) - len(leadsOff()) - len(campaignsOff()); len(adminPaths) != n || n != 9+29+5+29+19+7+13+13+12 {
+	// TestRouter_CampaignRoutesOffStillAuthenticate the campaigns, and
+	// TestRouter_BillingRoutesOffStillAuthenticate Configurações › Plano.
+	if n := len(adminRoutes(all)) - len(paymentsOff()) - len(adsOff()) - len(leadsOff()) - len(campaignsOff()) - len(billingOff()); len(adminPaths) != n || n != 9+29+5+29+19+7+13+13+12 {
 		t.Fatalf("adminPaths lists %d routes, the router mounts %d", len(adminPaths), n)
 	}
 }

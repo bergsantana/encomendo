@@ -22,7 +22,6 @@ func TestStaffUseCases_RefusedWithoutInteressadosInThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.plan.Remove(storeA, billing.FeatureLeads)
-	at := appleads.VersionInput{ID: v.ID, Version: v.Version}
 	for name, call := range map[string]func() error{
 		"List": func() error { _, err := w.svc.List(w.owner(), appleads.ListQuery{}, mustPage(t)); return err },
 		"Get":  func() error { _, err := w.svc.Get(w.owner(), v.ID); return err },
@@ -42,7 +41,6 @@ func TestStaffUseCases_RefusedWithoutInteressadosInThePlan(t *testing.T) {
 			_, err := w.svc.AddNote(w.owner(), appleads.NoteInput{ID: v.ID, Text: "Ligar"})
 			return err
 		},
-		"Anonymize": func() error { _, err := w.svc.Anonymize(w.owner(), at); return err },
 		"ConvertForOrder": func() error {
 			_, err := w.svc.ConvertForOrder(w.owner(), appleads.ConvertInput{Lead: v.ID, Order: shared.OrderID{0x0f}, Number: 1})
 			return err
@@ -55,6 +53,27 @@ func TestStaffUseCases_RefusedWithoutInteressadosInThePlan(t *testing.T) {
 	w.plan.Restore(storeA)
 	if got, err := w.svc.Get(w.owner(), v.ID); err != nil || got.Status != leads.StatusNew || got.Version != v.Version {
 		t.Errorf("after the upgrade: %+v, %v", got, err)
+	}
+}
+
+// "Apagar dados" works whatever the plan: a person's erasure (LGPD) does
+// not wait for the store to pay (ADR 0049 section 9). The permission is
+// still checked.
+func TestAnonymize_WorksWithoutInteressadosInThePlan(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	v, err := w.svc.Create(w.owner(), appleads.NewInput{Name: "Ana", Phone: "92991234567"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.plan.Remove(storeA)
+	at := appleads.VersionInput{ID: v.ID, Version: v.Version}
+	if _, err := w.svc.Anonymize(w.as(shared.RoleStaff, storeA), at); !errors.Is(err, shared.ErrForbidden) || errors.Is(err, billing.ErrFeatureNotInPlan) {
+		t.Errorf("a staff member's erase: %v, want the plain 403", err)
+	}
+	got, err := w.svc.Anonymize(w.owner(), at)
+	if err != nil || !got.Anonymized {
+		t.Errorf("Apagar dados on Básico = %+v, %v; want the lead erased", got, err)
 	}
 }
 

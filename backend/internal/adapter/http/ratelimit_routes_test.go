@@ -16,6 +16,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/bergsantana/encomendo/backend/internal/adapter/auth"
+	appbilling "github.com/bergsantana/encomendo/backend/internal/app/billing"
 	appcharge "github.com/bergsantana/encomendo/backend/internal/app/charge"
 	appidentity "github.com/bergsantana/encomendo/backend/internal/app/identity"
 	appleads "github.com/bergsantana/encomendo/backend/internal/app/leads"
@@ -76,6 +77,13 @@ func (noWebhookInbox) TokenHash(context.Context, string) ([32]byte, bool, error)
 
 func (noWebhookInbox) Store(context.Context, appcharge.WebhookDelivery) (appcharge.WebhookOutcome, error) {
 	return appcharge.WebhookRefused, nil
+}
+
+// noBillingInbox stores nothing: no store has the customer.
+type noBillingInbox struct{}
+
+func (noBillingInbox) Store(context.Context, appbilling.WebhookDelivery) (appbilling.WebhookOutcome, error) {
+	return appbilling.WebhookUnknown, nil
 }
 
 // noMelhorEnvioInbox stores nothing: no label is ours.
@@ -161,7 +169,18 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	billingWebhook, err := handler.NewBillingWebhook(handler.BillingWebhookDeps{
+		Inbox: noBillingInbox{}, Token: strings.Repeat("t", handler.MinBillingWebhookToken),
+		Parse: func([]byte) (appbilling.WebhookDelivery, error) {
+			return appbilling.WebhookDelivery{}, errors.New("no event")
+		},
+		Limiter: lim, ClientIP: ratelimit.NewClientIP(config.DefaultTrustedProxies()), Pseudonyms: p, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	h := Handlers{
+		Billing: &handler.Billing{}, BillingWebhook: billingWebhook,
 		MetaCallback: metaCallback, Ads: &handler.Ads{}, Leads: &handler.Leads{}, MetaWebhook: metaWebhook, Campaigns: &handler.Campaigns{},
 		StorePrivacy: &handler.StorePrivacy{},
 		AsaasWebhook: webhook, MelhorEnvioWebhook: meWebhook, MelhorEnvioCallback: meCallback, Shipping: &handler.Shipping{},
@@ -175,7 +194,7 @@ func everyRouter(t *testing.T, lim *countingLimiter) (http.Handler, []route) {
 	router, table, err := buildRouter(log, h, RouterOptions{
 		AuthGuard: passThrough, ClientGuard: passThrough, ContaGuard: passThrough,
 		RateLimits: routerLimits(lim), Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log),
-		Stores: activeStores{}, Storefront: storefront,
+		Stores: activeStores{}, Storefront: storefront, Plans: everyPlan{},
 	})
 	if err != nil {
 		t.Fatal(err)

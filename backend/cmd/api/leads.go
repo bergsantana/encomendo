@@ -40,7 +40,7 @@ func buildLeads(cfg config.Config, base basePorts, c leadsContexts) (*appleads.S
 	}
 	directory := inproc.NewTenancyUsers(appidentity.NewDirectory(c.users))
 	return appleads.NewService(appleads.Deps{
-		Leads: postgres.NewLeads(base.ids), Plan: billingPlan(), Refs: postgres.NewLeadRefs(), Customers: inproc.NewLeadCustomers(c.customers),
+		Leads: postgres.NewLeads(base.ids), Plan: base.plan, Refs: postgres.NewLeadRefs(), Customers: inproc.NewLeadCustomers(c.customers),
 		Names: inproc.NewAuditNames(directory), WhatsApp: notify.NewWhatsAppLinks(), Store: inproc.NewLeadStore(c.tenancy),
 		Privacy: postgres.NewStorePrivacy(), Publisher: postgres.NewOutbox(), Cache: base.cache, Tx: base.tx,
 		Clock: base.clock, IDs: base.ids, News: c.news,

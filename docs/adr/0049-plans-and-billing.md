@@ -223,8 +223,11 @@ Three facts of the code shaped the design:
 
 **Exemptions:**
 - `GET /admin/leads/today` answers no entry, as when leads are off.
-- "Parar de enviar" (closing a consent) and the WhatsApp and Meta opt-out webhooks always work (LGPD).
+- "Parar de enviar" (closing a consent) and the WhatsApp and Meta opt-out webhooks always work (LGPD). Reading an aceite does too; marking one is gated by its use case.
+- A lead's "Apagar dados" (`POST /admin/leads/{leadId}/anonymize`) always works: a person's erasure (LGPD) never waits for the store to pay (decided while building PR 8).
+- Disconnecting Meta (`DELETE /admin/ads/meta/connection`) and the WhatsApp (`DELETE /admin/campaigns/whatsapp/account`) always work, so a store that lost the feature can still take its business and its number back (decided while building PR 8).
 - Meta's lead webhooks are still stored, so no lead is lost.
+- The router's exempt routes are the list `planExempt` in `adapter/http/router.go`; each is also ungated in its use case.
 
 **When features go** (a downgrade or the trial's end on Básico, `billing.features_removed`; a suspension or a cancel taking effect, `billing.store_suspended`), the worker calls `appads.System.PauseForPlan` and `appcampaigns.System.CancelForPlan`:
 - ads that are active or in review are paused at Meta, "Pausado: o plano Básico não inclui anúncios" (or "Pausado: a loja está suspensa");
@@ -279,7 +282,7 @@ The billing loop in `cmd/worker`:
 
 ### 12. Data, roles and migrations
 
-- **Migrations:** `0045_billing.sql` (additive, PR 3) and `0046_billing_store_access.sql` (the switch, PR 6). 0044 is ADR 0048's `0044_drop_pix_key.sql`. If it has not landed first, the numbers follow landing order (ADR 0014).
+- **Migrations:** `0045_billing.sql` (additive, PR 3), `0046_billing_store_access.sql` (the switch, PR 6) and `0047_plan_effects.sql` (PR 8: `ads.paused_for` and the campaigns' `plan` and `store_suspended` cancel reasons, the schema of C13's effects). 0044 is ADR 0048's `0044_drop_pix_key.sql`. If it has not landed first, the numbers follow landing order (ADR 0014).
 - **Tables of 0045:**
   - `billing_plans`: global, seeded, read-only to every role.
   - `subscriptions`, one per store. Besides its plan, period, grace, Asaas ids, Dados de cobrança (document masked), terms acceptance and `next_action_at`, it holds `cancel_effective_on`, `cancel_requested_by` and `cancel_requested_at`, all or none.
@@ -321,6 +324,9 @@ The billing loop in `cmd/worker`:
 | `payInvoice` | `POST /api/v1/admin/billing/invoices/{invoiceId}/pay` | `billing:manage` | `{mode: any / card_installments, installments}` → `{invoiceUrl, totalCents, surchargeCents}`. `Idempotency-Key`. Rate rule `billing-pay` |
 | Billing webhook | `POST /api/v1/webhooks/asaas-billing` | public, token | Section 10 |
 
+- `cancelPlanChange` and `keepSubscription` take `version` as a query parameter, since a `DELETE` has no body (decided while building PR 8).
+- Rate rules (decided while building PR 8): `billing-pay`, 20 per user in 10 minutes, after authn and the store check, besides the admin ceiling; `billing-webhook`, 3000 per address a minute, counted by the handler before the token or the body is read, high for the reason of ADR 0039's `asaas-webhook`.
+
 - The session's `TenantSummary` gains the optional `unpaid` (C17).
 - Problem codes:
 
@@ -334,6 +340,7 @@ The billing loop in `cmd/worker`:
 | 409 | `billing_not_cancellable` | "A assinatura já está cancelada ou suspensa." |
 | 409 | `plan_unchanged` | "Este já é o seu plano." |
 | 409 | `invoice_not_open` | "Esta fatura não está mais em aberto. Recarregue para ver as faturas." |
+| 409 | `plan_upgraded_today` | "O plano já mudou hoje. Tente de novo amanhã." (`billing.ErrUpgradedToday`: one proration per subscription and day; decided while building PR 8) |
 | 400 | `invalid` (reused) | A field error on `installments`: out of 1 to 12, an installment below R$ 5,00, or a monthly invoice |
 | 422 | `provider_refused` (reused) | Asaas refused the Dados de cobrança: its message |
 | 503 | `provider_unavailable` (reused) | Asaas did not answer |
@@ -362,7 +369,8 @@ The billing loop in `cmd/worker`:
 
 - **Off** (default, and production until the user turns it on): every billing route answers 404, the worker skips billing, `GET /admin/plan` is 404 (the web reads it as "everything included"), and the fee stays the per-store value of ADR 0048.
 - **On:**
-  - requires `ASAAS_BASE_URL` and `ASAAS_API_KEY` (the parent key) even with `ASAAS_ENABLED` off, plus `BILLING_LIVE_SINCE` (a date) and `ASAAS_BILLING_WEBHOOK_TOKEN` (at least 32 characters; the development value is refused outside development);
+  - requires `ASAAS_BASE_URL` and `ASAAS_API_KEY` (the parent key) even with `ASAAS_ENABLED` off, plus `BILLING_LIVE_SINCE` (a date) and `ASAAS_BILLING_WEBHOOK_TOKEN` (at least 32 characters; the development value is refused outside development, and stands in when unset on a local stack);
+  - requires `ASAAS_BILLING_WEBHOOK_EMAIL`, where Asaas warns when the parent webhook's queue pauses (`WebhookInput.Email`; decided while building PR 8);
   - the webhook URL is built from `ASAAS_WEBHOOK_BASE_URL`.
 - **Ship order:** nothing writes `unpaid` or changes a fee until the worker runs with the flag on. Every reader (`tenancy.RestoreTenant` in PR 2, the web in PR 10) ships before the user turns it on.
 

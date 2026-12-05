@@ -150,7 +150,7 @@ func TestRouter_CampaignRoutesOnReachTheirUseCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	router, err := NewRouter(log, Handlers{Health: handler.NewHealth(log, 0), Campaigns: c},
-		RouterOptions{Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), Stores: activeStores{}, RateLimits: routerLimits(&countingLimiter{})})
+		RouterOptions{Authn: middleware.NewAuthn(tokens{}, openDenylist{}, log), Stores: activeStores{}, RateLimits: routerLimits(&countingLimiter{}), Plans: everyPlan{}})
 	if err != nil {
 		t.Fatal(err)
 	}

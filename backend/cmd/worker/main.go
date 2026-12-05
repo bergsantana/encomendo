@@ -130,7 +130,7 @@ func run() error {
 		return err
 	}
 	log.Info("starting worker", "interval", cfg.Interval.String(), "outbox_interval", cfg.OutboxInterval.String(),
-		"asaas", cfg.Payments.Enabled, "melhor_envio", cfg.Shipping.Enabled, "meta", cfg.Meta.Enabled)
+		"asaas", cfg.Payments.Enabled, "billing", cfg.Billing.Enabled, "melhor_envio", cfg.Shipping.Enabled, "meta", cfg.Meta.Enabled)
 	return w.loop(ctx, cfg.Interval, cfg.OutboxInterval)
 }
 
@@ -159,7 +159,10 @@ func buildWorker(d workerDeps) (worker, error) {
 	if err != nil {
 		return worker{}, err
 	}
-	ports := newWorkerPorts(d.db, d.cache, docs, d.log)
+	ports, err := portsWithBilling(d, docs)
+	if err != nil {
+		return worker{}, err
+	}
 	orders, err := buildOrderSystem(ports)
 	if err != nil {
 		return worker{}, err

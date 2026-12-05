@@ -32,7 +32,6 @@ func TestStaffUseCases_RefusedWithoutAnunciosInThePlan(t *testing.T) {
 		"StartConnect": func() error { _, err := w.svc.StartConnect(owner); return err },
 		"Assets":       func() error { _, err := w.svc.Assets(owner); return err },
 		"Choose":       func() error { _, err := w.svc.Choose(owner, goodChoice()); return err },
-		"Disconnect":   func() error { return w.svc.Disconnect(owner) },
 		"MinimumBudget": func() error {
 			_, err := w.svc.MinimumBudget(admin, appads.BudgetQuery{})
 			return err
@@ -285,5 +284,24 @@ func TestPauseForPlan_NeedsTheSystemScope(t *testing.T) {
 	w := newWorld(t)
 	if _, err := w.svc.PauseForPlan(w.as(w.owner), ads.PausePlan); !errors.Is(err, shared.ErrForbidden) {
 		t.Errorf("as the owner: %v", err)
+	}
+}
+
+// "Desconectar" works whatever the plan: a store that lost Anúncios can
+// still revoke Encomendo's access to its Meta business (ADR 0049 section
+// 9). The permission is still checked.
+func TestDisconnect_WorksWithoutAnunciosInThePlan(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.connected()
+	w.plan.Remove(w.tenant)
+	if err := w.svc.Disconnect(w.as(w.admin)); !errors.Is(err, shared.ErrForbidden) || errors.Is(err, billing.ErrFeatureNotInPlan) {
+		t.Errorf("an admin's Disconnect: %v, want the plain 403", err)
+	}
+	if err := w.svc.Disconnect(w.as(w.owner)); err != nil {
+		t.Fatalf("Disconnect on Básico: %v", err)
+	}
+	if _, ok := w.conns.Record(w.tenant); ok {
+		t.Error("the connection was kept")
 	}
 }
