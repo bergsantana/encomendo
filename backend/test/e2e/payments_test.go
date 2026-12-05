@@ -92,7 +92,7 @@ func fakeAccountOf(t *testing.T, slug string) string {
 func approveAccount(t *testing.T, owner *session, slug string) {
 	t.Helper()
 	must(t, callWith(t, "POST", "/api/v1/admin/payments/account", map[string]any{
-		"terms": 1, "name": "Elisa Prado", "email": "asaas-" + slug + "@teste.encomendo.local", "cpfCnpj": "529.982.247-25",
+		"terms": 2, "name": "Elisa Prado", "email": "asaas-" + slug + "@teste.encomendo.local", "cpfCnpj": "529.982.247-25",
 		"birthDate": "1985-03-04", "companyType": nil, "mobilePhone": "92991234567", "incomeCents": 500000,
 		"street": "Rua das Flores", "number": "10", "complement": "", "district": "Centro", "postalCode": "69005-010",
 	}, owner.access, map[string]string{"Idempotency-Key": unique("conta")}), 201, "open the Asaas account")
